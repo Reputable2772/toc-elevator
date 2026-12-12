@@ -1,0 +1,13 @@
+services:
+  elevator-dfa:
+    build:
+      context: .
+      dockerfile: Containerfile
+    container_name: elevator-control-dfa
+    ports:
+      - "8761:8761" # Floor 1 Hall Panel
+      - "8762:8762" # Floor 2 Hall Panel
+      - "8763:8763" # Floor 3 Hall Panel
+      - "8764:8764" # Floor 4 Hall Panel
+      - "8765:8765" # Central Cabin & DFA Inspector
+    restart: unless-stopped

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Central Elevator DFA Inspector</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body data-mode="central">
+  <header class="topbar">
+    <div>
+      <h1>Elevator Control System Using DFA</h1>
+      <p class="subtitle">5-Tuple M = (Q, &Sigma;, &delta;, q&#x2080;, F) &bull; Ports 8761–8764: Floor Hall Panels &bull; Port 8765: Central Inspector</p>
+    </div>
+    <div class="header-actions">
+      <button id="btn-auto" class="btn btn-primary active">Auto-Run: ON</button>
+      <button id="btn-tick" class="btn btn-secondary">Step Tick</button>
+      <button id="btn-reset-all" class="btn btn-danger-outline">System Reset</button>
+    </div>
+  </header>
+
+  <main class="grid-central">
+    <section class="card">
+      <div class="card-header">
+        <h2>4-Floor Elevator Shaft</h2>
+        <span id="badge-phase" class="badge badge-idle">F1_IDLE</span>
+      </div>
+
+      <div class="shaft-layout">
+        <div class="shaft">
+          <div class="floor-row"><div class="floor-label">Floor 4</div><div class="shaft-bay"></div><button class="hall-btn" data-call="4">Call F4</button></div>
+          <div class="floor-row"><div class="floor-label">Floor 3</div><div class="shaft-bay"></div><button class="hall-btn" data-call="3">Call F3</button></div>
+          <div class="floor-row"><div class="floor-label">Floor 2</div><div class="shaft-bay"></div><button class="hall-btn" data-call="2">Call F2</button></div>
+          <div class="floor-row"><div class="floor-label">Floor 1</div><div class="shaft-bay"></div><button class="hall-btn" data-call="1">Call F1</button></div>
+
+          <div id="cabin" class="cabin floor-1">
+            <div class="cabin-display">
+              <span id="cabin-floor">F1</span>
+              <span id="cabin-dir">&#x25CF;</span>
+            </div>
+            <div class="cabin-doors">
+              <div class="door left"></div>
+              <div class="door right"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-box">
+          <h3>Cabin Destination Buttons</h3>
+          <div class="floor-pad">
+            <button class="cabin-btn" data-call="4">4</button>
+            <button class="cabin-btn" data-call="3">3</button>
+            <button class="cabin-btn" data-call="2">2</button>
+            <button class="cabin-btn" data-call="1">1</button>
+          </div>
+
+          <h3>Direct DFA Inputs (&Sigma;)</h3>
+          <div class="cmd-grid">
+            <button class="cmd-btn" data-cmd="OPEN_DOOR">OPEN_DOOR</button>
+            <button class="cmd-btn" data-cmd="CLOSE_DOOR">CLOSE_DOOR</button>
+            <button class="cmd-btn" data-cmd="OBSTRUCT">OBSTRUCT</button>
+            <button class="cmd-btn" data-cmd="STEP_UP">STEP_UP</button>
+            <button class="cmd-btn" data-cmd="STEP_DOWN">STEP_DOWN</button>
+            <button class="cmd-btn" data-cmd="ARRIVE">ARRIVE</button>
+            <button class="cmd-btn btn-warn" data-cmd="EMERG_STOP">EMERG_STOP</button>
+            <button class="cmd-btn btn-ok" data-cmd="RESET">RESET</button>
+          </div>
+
+          <div class="status-kv">
+            <div><span>In Accepting Set F:</span> <strong id="kv-accept">YES</strong></div>
+            <div><span>Direction:</span> <strong id="kv-dir">NONE</strong></div>
+            <div><span>Pending Queue:</span> <strong id="kv-queue">[]</strong></div>
+            <div><span>Total Transitions:</span> <strong id="kv-steps">0</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>DFA Transition Inspector &delta;(q, &sigma;)</h2>
+        <span id="accept-pill" class="badge badge-accept">q &isin; F (Accepting)</span>
+      </div>
+
+      <div id="transition-banner" class="transition-banner">
+        Ready at initial state <code>F1_IDLE</code>.
+      </div>
+
+      <h3>Transitions from Current State</h3>
+      <div class="table-wrap">
+        <table class="fsm-table">
+          <thead>
+            <tr>
+              <th>Current State (q)</th>
+              <th>Input (&sigma; &isin; &Sigma;)</th>
+              <th>Next State &delta;(q, &sigma;)</th>
+            </tr>
+          </thead>
+          <tbody id="current-delta-body"></tbody>
+        </table>
+      </div>
+
+      <h3>Live Transition Trace</h3>
+      <div class="table-wrap trace-wrap">
+        <table class="fsm-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>From</th>
+              <th>Input</th>
+              <th>To</th>
+            </tr>
+          </thead>
+          <tbody id="trace-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
