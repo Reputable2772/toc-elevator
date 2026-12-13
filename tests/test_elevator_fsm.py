@@ -140,6 +140,17 @@ def test_multiport_hall_and_central_permissions():
         assert status2 == 200
         assert snap2["state"] == "F2_DOOR_OPEN"
         assert snap2["pending_requests"] == [4]
+
+        # Central port serves the interactive DFA SVG diagram and returns last_transition on commands
+        with urllib.request.urlopen(f"http://127.0.0.1:{p_c}/") as html_resp:
+            html = html_resp.read().decode("utf-8")
+        assert 'id="dfa-svg"' in html
+
+        status3, snap3 = _post_json(f"http://127.0.0.1:{p_c}/api/command", {"symbol": "OBSTRUCT"})
+        assert status3 == 200
+        assert snap3["last_transition"]["from_state"] == "F2_DOOR_OPEN"
+        assert snap3["last_transition"]["input_symbol"] == "OBSTRUCT"
+        assert snap3["last_transition"]["to_state"] == "F2_DOOR_OPEN"
     finally:
         srv_f2.shutdown()
         srv_central.shutdown()

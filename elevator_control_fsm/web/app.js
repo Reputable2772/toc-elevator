@@ -1,5 +1,193 @@
 const mode = document.body.dataset.mode;
 let myFloor = null;
+const SVG_NS = "http://www.w3.org/2000/svg";
+let diagramBuilt = false;
+
+const FLOOR_Y = { 4: 80, 3: 190, 2: 300, 1: 410 };
+const NODE_W = 132;
+const NODE_H = 36;
+
+function buildNodeLayout() {
+  const nodes = {};
+  for (let f = 1; f <= 4; f++) {
+    const y = FLOOR_Y[f];
+    nodes[`F${f}_IDLE`] = { x: 340, y, phase: "IDLE", accepting: true };
+    nodes[`F${f}_DOOR_OPEN`] = { x: 785, y, phase: "DOOR_OPEN", accepting: false };
+    nodes[`F${f}_HALT`] = { x: 1005, y, phase: "HALT", accepting: false };
+    if (f < 4) nodes[`F${f}_MOVING_UP`] = { x: 115, y: y - 55, phase: "MOVING_UP", accepting: false };
+    if (f > 1) nodes[`F${f}_MOVING_DOWN`] = { x: 565, y: y + 55, phase: "MOVING_DOWN", accepting: false };
+  }
+  return nodes;
+}
+
+function buildEdgeSpecs() {
+  const edges = [];
+  for (let f = 1; f <= 4; f++) {
+    const y = FLOOR_Y[f];
+    if (f < 4) {
+      edges.push({
+        from: `F${f}_IDLE`, to: `F${f}_MOVING_UP`, input: "STEP_UP", label: "STEP_UP",
+        d: `M 274 ${y - 6} L 181 ${y - 49}`, lx: 206, ly: y - 34,
+      });
+      edges.push({
+        from: `F${f}_MOVING_UP`, to: `F${f + 1}_IDLE`, input: "ARRIVE", label: "ARRIVE",
+        d: `M 181 ${y - 61} L 274 ${FLOOR_Y[f + 1] + 6}`, lx: 206, ly: y - 78,
+      });
+    }
+    if (f > 1) {
+      edges.push({
+        from: `F${f}_IDLE`, to: `F${f}_MOVING_DOWN`, input: "STEP_DOWN", label: "STEP_DOWN",
+        d: `M 406 ${y + 6} L 499 ${y + 49}`, lx: 468, ly: y + 24,
+      });
+      edges.push({
+        from: `F${f}_MOVING_DOWN`, to: `F${f - 1}_IDLE`, input: "ARRIVE", label: "ARRIVE",
+        d: `M 499 ${y + 61} L 406 ${FLOOR_Y[f - 1] - 6}`, lx: 472, ly: y + 86,
+      });
+    }
+    edges.push({
+      from: `F${f}_IDLE`, to: `F${f}_DOOR_OPEN`, input: "OPEN_DOOR", label: "OPEN_DOOR",
+      d: `M 406 ${y - 6} Q 565 ${y - 30} 719 ${y - 6}`, lx: 565, ly: y - 22,
+    });
+    edges.push({
+      from: `F${f}_DOOR_OPEN`, to: `F${f}_IDLE`, input: "CLOSE_DOOR", label: "CLOSE_DOOR",
+      d: `M 719 ${y + 6} Q 565 ${y + 30} 406 ${y + 6}`, lx: 565, ly: y + 27,
+    });
+    edges.push({
+      from: `F${f}_DOOR_OPEN`, to: `F${f}_DOOR_OPEN`, input: "OBSTRUCT", label: "OBSTRUCT",
+      d: `M 768 ${y - 18} C 756 ${y - 48}, 814 ${y - 48}, 802 ${y - 18}`, lx: 785, ly: y - 44,
+    });
+    edges.push({
+      from: `F${f}_DOOR_OPEN`, to: `F${f}_HALT`, input: "EMERG_STOP", label: "EMERG_STOP",
+      d: `M 851 ${y} L 939 ${y}`, lx: 895, ly: y - 8,
+    });
+    edges.push({
+      from: `F${f}_IDLE`, to: `F${f}_HALT`, input: "EMERG_STOP", label: "EMERG_STOP",
+      d: `M 372 ${y - 22} Q 688 ${y - 74} 988 ${y - 18}`, lx: 688, ly: y - 54,
+    });
+    edges.push({
+      from: `F${f}_HALT`, to: `F${f}_IDLE`, input: "RESET", label: "RESET",
+      d: `M 956 ${y - 16} Q 688 ${y - 52} 396 ${y - 19}`, lx: 688, ly: y - 34,
+    });
+  }
+  return edges;
+}
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+
+function buildDfaDiagram() {
+  const svg = document.getElementById("dfa-svg");
+  if (!svg || diagramBuilt) return;
+  svg.setAttribute("viewBox", "0 0 1120 490");
+
+  const edgesLayer = document.getElementById("dfa-edges");
+  const nodesLayer = document.getElementById("dfa-nodes");
+  const nodes = buildNodeLayout();
+  const edges = buildEdgeSpecs();
+
+  // Start arrow into q0 = F1_IDLE
+  edgesLayer.appendChild(svgEl("path", {
+    d: `M 232 ${FLOOR_Y[1]} L 268 ${FLOOR_Y[1]}`,
+    stroke: "#38bdf8", "stroke-width": 2, fill: "none", "marker-end": "url(#arrow-active)",
+  }));
+  const q0Txt = svgEl("text", { x: 240, y: FLOOR_Y[1] - 10, fill: "#38bdf8", "font-size": 10.5, "font-family": "ui-monospace, monospace" });
+  q0Txt.textContent = "q0";
+  edgesLayer.appendChild(q0Txt);
+
+  for (const edge of edges) {
+    const g = svgEl("g", {
+      class: "dfa-edge",
+      "data-from": edge.from,
+      "data-to": edge.to,
+      "data-input": edge.input,
+    });
+    g.appendChild(svgEl("path", { d: edge.d, "marker-end": "url(#arrow)" }));
+    const label = svgEl("text", { x: edge.lx, y: edge.ly, "text-anchor": "middle" });
+    label.textContent = edge.label;
+    g.appendChild(label);
+
+    const fire = async () => {
+      if (!g.classList.contains("outgoing")) return;
+      const res = await apiPost("/api/command", { symbol: edge.input });
+      if (res.ok) render(res.data);
+    };
+    g.addEventListener("click", fire);
+    g.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fire();
+      }
+    });
+    edgesLayer.appendChild(g);
+  }
+
+  for (const [name, info] of Object.entries(nodes)) {
+    const g = svgEl("g", { class: `dfa-node phase-${info.phase}`, "data-state": name });
+    g.appendChild(svgEl("rect", {
+      class: "node-pulse",
+      x: info.x - NODE_W / 2 - 4, y: info.y - NODE_H / 2 - 4,
+      width: NODE_W + 8, height: NODE_H + 8, rx: 22,
+    }));
+    if (info.accepting) {
+      g.appendChild(svgEl("rect", {
+        class: "node-ring",
+        x: info.x - NODE_W / 2 - 4, y: info.y - NODE_H / 2 - 4,
+        width: NODE_W + 8, height: NODE_H + 8, rx: 22,
+      }));
+    }
+    g.appendChild(svgEl("rect", {
+      class: "node-box",
+      x: info.x - NODE_W / 2, y: info.y - NODE_H / 2,
+      width: NODE_W, height: NODE_H, rx: 18,
+    }));
+    const txt = svgEl("text", { x: info.x, y: info.y });
+    txt.textContent = name;
+    g.appendChild(txt);
+    nodesLayer.appendChild(g);
+  }
+
+  diagramBuilt = true;
+}
+
+function updateDfaDiagram(snap) {
+  if (!diagramBuilt) buildDfaDiagram();
+  const last = snap.last_transition;
+
+  document.querySelectorAll("#dfa-nodes .dfa-node").forEach((node) => {
+    node.classList.toggle("active-node", node.dataset.state === snap.state);
+  });
+
+  document.querySelectorAll("#dfa-edges .dfa-edge").forEach((edge) => {
+    const isOutgoing = edge.dataset.from === snap.state;
+    const isActive = Boolean(
+      last &&
+      edge.dataset.from === last.from_state &&
+      edge.dataset.to === last.to_state &&
+      edge.dataset.input === last.input_symbol
+    );
+    edge.classList.toggle("outgoing", isOutgoing);
+    edge.classList.toggle("active-edge", isActive);
+    if (isOutgoing) edge.setAttribute("tabindex", "0");
+    else edge.removeAttribute("tabindex");
+
+    const path = edge.querySelector("path");
+    path.setAttribute(
+      "marker-end",
+      isActive ? "url(#arrow-active)" : isOutgoing ? "url(#arrow-out)" : "url(#arrow)"
+    );
+  });
+
+  const badge = document.getElementById("diagram-last-edge");
+  if (badge) {
+    badge.textContent = last
+      ? `δ(${last.from_state}, ${last.input_symbol}) = ${last.to_state}`
+      : `q₀ = ${snap.state}`;
+    badge.className = phaseBadgeClass(snap.phase);
+  }
+}
 
 async function apiGet(path) {
   const res = await fetch(path);
@@ -123,6 +311,8 @@ function renderCentral(snap) {
     .reverse()
     .map((s) => `<tr><td>${s.step_index}</td><td>${s.from_state}</td><td>${s.input_symbol}</td><td>${s.to_state}</td></tr>`)
     .join("");
+
+  updateDfaDiagram(snap);
 }
 
 function render(snap) {
