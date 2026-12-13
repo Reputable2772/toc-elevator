@@ -1,4 +1,4 @@
-"""Unit and multi-port integration tests for the pure Elevator DFA system."""
+"""Unit and multi-port integration tests for the 3-floor closed-loop 4-DFA system."""
 
 import json
 import threading
@@ -8,91 +8,73 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from elevator_control_fsm.controller import ElevatorController
-from elevator_control_fsm.fsm import ElevatorDFA, InputSymbol
+from elevator_control_fsm.fsm import (
+    ACCEPTING_STATES,
+    BUTTON_TRANSITIONS,
+    ELEVATOR_INPUTS,
+    ELEVATOR_TRANSITIONS,
+    FLOORS,
+    ElevatorSystem,
+)
 from elevator_control_fsm.server import ElevatorAppState, make_handler
 
 
-def test_dfa_completeness_and_accepting_set():
-    dfa = ElevatorDFA()
-    assert len(dfa.states) == 18
-    assert len(dfa.delta) == 18 * len(InputSymbol)
-    assert dfa.current_state == "F1_IDLE"
-    assert dfa.ACCEPTING_STATES == {"F1_IDLE", "F2_IDLE", "F3_IDLE", "F4_IDLE"}
+def test_transition_tables_complete():
+    assert len(ELEVATOR_TRANSITIONS) == 9
+    for state, row in ELEVATOR_TRANSITIONS.items():
+        assert set(row.keys()) == set(ELEVATOR_INPUTS)
+        for nxt in row.values():
+            assert nxt in ELEVATOR_TRANSITIONS
+
+    assert set(BUTTON_TRANSITIONS.keys()) == set(FLOORS)
+    for floor in FLOORS:
+        assert set(BUTTON_TRANSITIONS[floor].keys()) == {"idle", "requesting"}
+        for st in ("idle", "requesting"):
+            assert set(BUTTON_TRANSITIONS[floor][st].keys()) == {"req", "000", "001", "010", "100"}
 
 
-def test_dfa_language_acceptance():
-    dfa = ElevatorDFA()
-    accepted, final_state = dfa.accepts(["OPEN_DOOR", "CLOSE_DOOR", "STEP_UP", "ARRIVE"])
-    assert accepted is True
-    assert final_state == "F2_IDLE"
+def test_upward_and_downward_trips():
+    sys = ElevatorSystem()
+    assert sys.elev_state == "G_idle"
 
-    rejected_mid_move, state_move = dfa.accepts(["STEP_UP"])
-    assert rejected_mid_move is False
-    assert state_move == "F1_MOVING_UP"
+    # Upward: G_idle -> G_active -> F_active -> S_active -> S_open -> S_idle
+    sys.press("S")
+    assert sys.buttons["S"] == "requesting"
 
-    rejected_halt, state_halt = dfa.accepts(["STEP_UP", "EMERG_STOP"])
-    assert rejected_halt is False
-    assert state_halt == "F1_HALT"
+    visited = [sys.tick()["to_state"] for _ in range(5)]
+    assert visited == ["G_active", "F_active", "S_active", "S_open", "S_idle"]
+    assert sys.buttons["S"] == "idle"
+    assert sys.elev_state in ACCEPTING_STATES
 
-
-def test_door_motion_and_boundary_interlocks():
-    dfa = ElevatorDFA()
-    dfa.step(InputSymbol.OPEN_DOOR)
-    assert dfa.current_state == "F1_DOOR_OPEN"
-
-    # Cannot move while doors are open
-    dfa.step(InputSymbol.STEP_UP)
-    assert dfa.current_state == "F1_DOOR_OPEN"
-
-    # Close doors and move up; cannot open doors mid-transit
-    dfa.step(InputSymbol.CLOSE_DOOR)
-    dfa.step(InputSymbol.STEP_UP)
-    assert dfa.current_state == "F1_MOVING_UP"
-    dfa.step(InputSymbol.OPEN_DOOR)
-    assert dfa.current_state == "F1_MOVING_UP"
-
-    # Boundary limits at F1 and F4
-    dfa_f1 = ElevatorDFA("F1_IDLE")
-    dfa_f1.step(InputSymbol.STEP_DOWN)
-    assert dfa_f1.current_state == "F1_IDLE"
-
-    dfa_f4 = ElevatorDFA("F4_IDLE")
-    dfa_f4.step(InputSymbol.STEP_UP)
-    assert dfa_f4.current_state == "F4_IDLE"
+    # Downward: S_idle -> S_active -> F_active -> G_active -> G_open -> G_idle
+    sys.press("G")
+    visited_down = [sys.tick()["to_state"] for _ in range(5)]
+    assert visited_down == ["S_active", "F_active", "G_active", "G_open", "G_idle"]
+    assert sys.buttons["G"] == "idle"
 
 
-def test_emergency_halt_and_reset_recovery():
-    dfa = ElevatorDFA("F2_MOVING_UP")
-    dfa.step(InputSymbol.EMERG_STOP)
-    assert dfa.current_state == "F2_HALT"
-    assert dfa.is_accepting() is False
+def test_simultaneous_requests_upward_tiebreak():
+    sys = ElevatorSystem()
+    sys.elev_state = "F_active"
+    sys.press("S")
+    sys.press("G")
 
-    # Other inputs remain locked in HALT
-    dfa.step(InputSymbol.OPEN_DOOR)
-    assert dfa.current_state == "F2_HALT"
-
-    dfa.step(InputSymbol.RESET)
-    assert dfa.current_state == "F2_IDLE"
-    assert dfa.is_accepting() is True
+    # Input "101" at F_active goes UP to S_active -> S_open (clears S), then returns DOWN to G_open
+    seq = [sys.tick()["to_state"] for _ in range(7)]
+    assert seq == ["S_active", "S_open", "F_active", "G_active", "G_open", "G_idle", "G_idle"]
+    assert sys.buttons == {"G": "idle", "F": "idle", "S": "idle"}
 
 
-def test_scan_scheduler_upward_and_downward():
-    ctrl = ElevatorController()
-    ctrl.request_floor(4)
-    ctrl.request_floor(2)
-    steps = ctrl.run_until_idle()
-    opened = [s.to_state for s in steps if s.input_symbol == InputSymbol.OPEN_DOOR.value]
-    assert opened == ["F2_DOOR_OPEN", "F4_DOOR_OPEN"]
-    assert ctrl.dfa.current_state == "F4_IDLE"
+def test_toggle_cancel_and_immediate_idle_halt():
+    sys = ElevatorSystem()
+    sys.press("S")
+    assert sys.tick()["to_state"] == "G_active"
 
-    ctrl.reset_system("F4_IDLE")
-    ctrl.request_floor(1)
-    ctrl.request_floor(3)
-    steps_down = ctrl.run_until_idle()
-    opened_down = [s.to_state for s in steps_down if s.input_symbol == InputSymbol.OPEN_DOOR.value]
-    assert opened_down == ["F3_DOOR_OPEN", "F1_DOOR_OPEN"]
-    assert ctrl.dfa.current_state == "F1_IDLE"
+    # Pressing S again toggles Btn_S back to idle -> input "000" halts immediately at G_idle
+    assert sys.press("S") == "idle"
+    step = sys.tick()
+    assert step["input_symbol"] == "000"
+    assert step["to_state"] == "G_idle"
 
 
 def _post_json(url: str, payload: dict):
@@ -106,53 +88,46 @@ def _post_json(url: str, payload: dict):
         return resp.status, json.loads(resp.read().decode("utf-8"))
 
 
-def test_multiport_hall_and_central_permissions():
+def test_multiport_hall_and_central_endpoints():
     app_state = ElevatorAppState()
-    app_state.controller.auto_run = False
+    app_state.auto_run = False
 
-    srv_f2 = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app_state, panel_floor=2))
-    srv_central = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app_state, panel_floor=None))
-    p_f2 = srv_f2.server_address[1]
-    p_c = srv_central.server_address[1]
+    srv_f = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app_state, panel_floor="F"))
+    srv_c = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app_state, panel_floor=None))
+    p_f = srv_f.server_address[1]
+    p_c = srv_c.server_address[1]
 
-    t1 = threading.Thread(target=srv_f2.serve_forever, daemon=True)
-    t2 = threading.Thread(target=srv_central.serve_forever, daemon=True)
-    t1.start()
-    t2.start()
+    threading.Thread(target=srv_f.serve_forever, daemon=True).start()
+    threading.Thread(target=srv_c.serve_forever, daemon=True).start()
 
     try:
-        # Floor 2 hall panel cannot request Floor 4 before cabin doors open at Floor 2
+        # Floor F hall panel cannot press S while doors are closed
         with pytest.raises(urllib.error.HTTPError) as exc:
-            _post_json(f"http://127.0.0.1:{p_f2}/api/call", {"floor": 4})
+            _post_json(f"http://127.0.0.1:{p_f}/api/press", {"floor": "S"})
         assert exc.value.code == 403
 
-        # Floor 2 hall panel CAN call elevator to Floor 2
-        status, snap = _post_json(f"http://127.0.0.1:{p_f2}/api/call", {"floor": 2})
+        # Floor F hall panel CAN toggle its own button
+        status, snap = _post_json(f"http://127.0.0.1:{p_f}/api/press", {"floor": "F"})
         assert status == 200
-        assert snap["pending_requests"] == [2]
+        assert snap["buttons"]["F"] == "requesting"
 
-        # Advance 3 ticks via central port: STEP_UP -> ARRIVE (F2_IDLE) -> OPEN_DOOR (F2_DOOR_OPEN)
+        # 3 ticks from G_idle with input "010": G_active -> F_active -> F_open
         for _ in range(3):
-            _post_json(f"http://127.0.0.1:{p_c}/api/tick", {})
+            _, snap = _post_json(f"http://127.0.0.1:{p_c}/api/tick", {})
+        assert snap["elev_state"] == "F_open"
+        assert snap["buttons"]["F"] == "idle"
 
-        # Now doors are open at Floor 2, so Floor 2 panel can select destination Floor 4
-        status2, snap2 = _post_json(f"http://127.0.0.1:{p_f2}/api/call", {"floor": 4})
+        # Now doors are open at Floor F, so Floor F panel can select destination S
+        status2, snap2 = _post_json(f"http://127.0.0.1:{p_f}/api/press", {"floor": "S"})
         assert status2 == 200
-        assert snap2["state"] == "F2_DOOR_OPEN"
-        assert snap2["pending_requests"] == [4]
+        assert snap2["buttons"]["S"] == "requesting"
 
-        # Central port serves the interactive DFA SVG diagram and returns last_transition on commands
+        # Central port serves the interactive 4-DFA diagram SVG
         with urllib.request.urlopen(f"http://127.0.0.1:{p_c}/") as html_resp:
             html = html_resp.read().decode("utf-8")
         assert 'id="dfa-svg"' in html
-
-        status3, snap3 = _post_json(f"http://127.0.0.1:{p_c}/api/command", {"symbol": "OBSTRUCT"})
-        assert status3 == 200
-        assert snap3["last_transition"]["from_state"] == "F2_DOOR_OPEN"
-        assert snap3["last_transition"]["input_symbol"] == "OBSTRUCT"
-        assert snap3["last_transition"]["to_state"] == "F2_DOOR_OPEN"
     finally:
-        srv_f2.shutdown()
-        srv_central.shutdown()
-        srv_f2.server_close()
-        srv_central.server_close()
+        srv_f.shutdown()
+        srv_c.shutdown()
+        srv_f.server_close()
+        srv_c.server_close()

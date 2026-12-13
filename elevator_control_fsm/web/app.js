@@ -3,74 +3,9 @@ let myFloor = null;
 const SVG_NS = "http://www.w3.org/2000/svg";
 let diagramBuilt = false;
 
-const FLOOR_Y = { 4: 80, 3: 190, 2: 300, 1: 410 };
-const NODE_W = 132;
-const NODE_H = 36;
-
-function buildNodeLayout() {
-  const nodes = {};
-  for (let f = 1; f <= 4; f++) {
-    const y = FLOOR_Y[f];
-    nodes[`F${f}_IDLE`] = { x: 340, y, phase: "IDLE", accepting: true };
-    nodes[`F${f}_DOOR_OPEN`] = { x: 785, y, phase: "DOOR_OPEN", accepting: false };
-    nodes[`F${f}_HALT`] = { x: 1005, y, phase: "HALT", accepting: false };
-    if (f < 4) nodes[`F${f}_MOVING_UP`] = { x: 115, y: y - 55, phase: "MOVING_UP", accepting: false };
-    if (f > 1) nodes[`F${f}_MOVING_DOWN`] = { x: 565, y: y + 55, phase: "MOVING_DOWN", accepting: false };
-  }
-  return nodes;
-}
-
-function buildEdgeSpecs() {
-  const edges = [];
-  for (let f = 1; f <= 4; f++) {
-    const y = FLOOR_Y[f];
-    if (f < 4) {
-      edges.push({
-        from: `F${f}_IDLE`, to: `F${f}_MOVING_UP`, input: "STEP_UP", label: "STEP_UP",
-        d: `M 274 ${y - 6} L 181 ${y - 49}`, lx: 206, ly: y - 34,
-      });
-      edges.push({
-        from: `F${f}_MOVING_UP`, to: `F${f + 1}_IDLE`, input: "ARRIVE", label: "ARRIVE",
-        d: `M 181 ${y - 61} L 274 ${FLOOR_Y[f + 1] + 6}`, lx: 206, ly: y - 78,
-      });
-    }
-    if (f > 1) {
-      edges.push({
-        from: `F${f}_IDLE`, to: `F${f}_MOVING_DOWN`, input: "STEP_DOWN", label: "STEP_DOWN",
-        d: `M 406 ${y + 6} L 499 ${y + 49}`, lx: 468, ly: y + 24,
-      });
-      edges.push({
-        from: `F${f}_MOVING_DOWN`, to: `F${f - 1}_IDLE`, input: "ARRIVE", label: "ARRIVE",
-        d: `M 499 ${y + 61} L 406 ${FLOOR_Y[f - 1] - 6}`, lx: 472, ly: y + 86,
-      });
-    }
-    edges.push({
-      from: `F${f}_IDLE`, to: `F${f}_DOOR_OPEN`, input: "OPEN_DOOR", label: "OPEN_DOOR",
-      d: `M 406 ${y - 6} Q 565 ${y - 30} 719 ${y - 6}`, lx: 565, ly: y - 22,
-    });
-    edges.push({
-      from: `F${f}_DOOR_OPEN`, to: `F${f}_IDLE`, input: "CLOSE_DOOR", label: "CLOSE_DOOR",
-      d: `M 719 ${y + 6} Q 565 ${y + 30} 406 ${y + 6}`, lx: 565, ly: y + 27,
-    });
-    edges.push({
-      from: `F${f}_DOOR_OPEN`, to: `F${f}_DOOR_OPEN`, input: "OBSTRUCT", label: "OBSTRUCT",
-      d: `M 768 ${y - 18} C 756 ${y - 48}, 814 ${y - 48}, 802 ${y - 18}`, lx: 785, ly: y - 44,
-    });
-    edges.push({
-      from: `F${f}_DOOR_OPEN`, to: `F${f}_HALT`, input: "EMERG_STOP", label: "EMERG_STOP",
-      d: `M 851 ${y} L 939 ${y}`, lx: 895, ly: y - 8,
-    });
-    edges.push({
-      from: `F${f}_IDLE`, to: `F${f}_HALT`, input: "EMERG_STOP", label: "EMERG_STOP",
-      d: `M 372 ${y - 22} Q 688 ${y - 74} 988 ${y - 18}`, lx: 688, ly: y - 54,
-    });
-    edges.push({
-      from: `F${f}_HALT`, to: `F${f}_IDLE`, input: "RESET", label: "RESET",
-      d: `M 956 ${y - 16} Q 688 ${y - 52} 396 ${y - 19}`, lx: 688, ly: y - 34,
-    });
-  }
-  return edges;
-}
+const ROW_Y = { S: 68, F: 170, G: 272 };
+const MAIN_X = { idle: 120, active: 320, open: 520 };
+const BTN_X = { idle: 718, requesting: 895 };
 
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -78,75 +13,136 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
+function addEdgeLabel(group, x, y, text) {
+  const w = Math.max(22, text.length * 5.6 + 6);
+  group.appendChild(svgEl("rect", { class: "lbl-bg", x: x - w / 2, y: y - 7, width: w, height: 11, rx: 3 }));
+  const label = svgEl("text", { x, y: y + 1, "text-anchor": "middle" });
+  label.textContent = text;
+  group.appendChild(label);
+}
+
+function buildMainSpecs() {
+  const nodes = {};
+  for (const f of ["S", "F", "G"]) {
+    for (const ph of ["idle", "active", "open"]) {
+      nodes[`${f}_${ph}`] = { x: MAIN_X[ph], y: ROW_Y[f], phase: ph, accepting: ph === "idle" };
+    }
+  }
+
+  const edges = [];
+  for (const f of ["S", "F", "G"]) {
+    const y = ROW_Y[f];
+    const toAct = f === "G" ? "x10,100" : f === "F" ? "10x,001" : "001–011";
+    const toOpen = f === "G" ? "xx1" : f === "F" ? "x1x" : "1xx";
+
+    edges.push({ from: `${f}_idle`, to: `${f}_active`, label: toAct, d: `M 170 ${y - 4} L 268 ${y - 4}`, lx: 219, ly: y - 12 });
+    edges.push({ from: `${f}_active`, to: `${f}_idle`, label: "000", d: `M 268 ${y + 7} Q 219 ${y + 24} 170 ${y + 7}`, lx: 219, ly: y + 22 });
+    edges.push({ from: `${f}_idle`, to: `${f}_open`, label: toOpen, d: `M 148 ${y - 16} Q 320 ${y - 50} 492 ${y - 16}`, lx: 320, ly: y - 37 });
+    edges.push({ from: `${f}_open`, to: `${f}_idle`, label: "000", d: `M 492 ${y + 16} Q 320 ${y + 50} 148 ${y + 16}`, lx: 320, ly: y + 39 });
+    edges.push({ from: `${f}_active`, to: `${f}_open`, label: toOpen, d: `M 370 ${y} L 468 ${y}`, lx: 419, ly: y - 9 });
+    edges.push({ from: `${f}_open`, to: `${f}_open`, label: toOpen, d: `M 506 ${y - 15} C 496 ${y - 38}, 544 ${y - 38}, 534 ${y - 15}`, lx: 520, ly: y - 35 });
+  }
+
+  edges.push({ from: "G_active", to: "F_active", label: "x10,100", d: "M 308 257 L 308 185", lx: 279, ly: 221 });
+  edges.push({ from: "F_active", to: "G_active", label: "001", d: "M 332 185 L 332 257", lx: 350, ly: 221 });
+  edges.push({ from: "F_active", to: "S_active", label: "10x", d: "M 308 155 L 308 83", lx: 290, ly: 119 });
+  edges.push({ from: "S_active", to: "F_active", label: "001–011", d: "M 332 83 L 332 155", lx: 358, ly: 119 });
+
+  edges.push({ from: "G_open", to: "F_active", label: "x10,100", d: "M 494 257 Q 422 246 364 185", lx: 440, ly: 239 });
+  edges.push({ from: "F_open", to: "G_active", label: "001", d: "M 494 185 Q 422 196 364 257", lx: 440, ly: 201 });
+  edges.push({ from: "F_open", to: "S_active", label: "10x", d: "M 494 155 Q 422 144 364 83", lx: 440, ly: 137 });
+  edges.push({ from: "S_open", to: "F_active", label: "001–011", d: "M 494 83 Q 422 94 364 155", lx: 440, ly: 99 });
+
+  return { nodes, edges };
+}
+
 function buildDfaDiagram() {
   const svg = document.getElementById("dfa-svg");
   if (!svg || diagramBuilt) return;
-  svg.setAttribute("viewBox", "0 0 1120 490");
 
   const edgesLayer = document.getElementById("dfa-edges");
   const nodesLayer = document.getElementById("dfa-nodes");
-  const nodes = buildNodeLayout();
-  const edges = buildEdgeSpecs();
+  const { nodes, edges } = buildMainSpecs();
 
-  // Start arrow into q0 = F1_IDLE
+  edgesLayer.appendChild(svgEl("line", { x1: 595, y1: 14, x2: 595, y2: 324, stroke: "#334155", "stroke-dasharray": "5 4" }));
+  const mainTitle = svgEl("text", { x: 315, y: 15, fill: "#94a3b8", "font-size": 10, "text-anchor": "middle", "font-family": "ui-monospace, monospace" });
+  mainTitle.textContent = "Main Elevator DFA (9 States)";
+  edgesLayer.appendChild(mainTitle);
+
+  const btnTitle = svgEl("text", { x: 785, y: 15, fill: "#94a3b8", "font-size": 10, "text-anchor": "middle", "font-family": "ui-monospace, monospace" });
+  btnTitle.textContent = "Floor Button DFAs (Click to toggle req)";
+  edgesLayer.appendChild(btnTitle);
+
   edgesLayer.appendChild(svgEl("path", {
-    d: `M 232 ${FLOOR_Y[1]} L 268 ${FLOOR_Y[1]}`,
+    d: `M 28 ${ROW_Y.G} L 64 ${ROW_Y.G}`,
     stroke: "#38bdf8", "stroke-width": 2, fill: "none", "marker-end": "url(#arrow-active)",
   }));
-  const q0Txt = svgEl("text", { x: 240, y: FLOOR_Y[1] - 10, fill: "#38bdf8", "font-size": 10.5, "font-family": "ui-monospace, monospace" });
+  const q0Txt = svgEl("text", { x: 38, y: ROW_Y.G - 9, fill: "#38bdf8", "font-size": 10, "font-family": "ui-monospace, monospace" });
   q0Txt.textContent = "q0";
   edgesLayer.appendChild(q0Txt);
 
   for (const edge of edges) {
-    const g = svgEl("g", {
-      class: "dfa-edge",
-      "data-from": edge.from,
-      "data-to": edge.to,
-      "data-input": edge.input,
-    });
+    const g = svgEl("g", { class: "dfa-edge", "data-from": edge.from, "data-to": edge.to });
     g.appendChild(svgEl("path", { d: edge.d, "marker-end": "url(#arrow)" }));
-    const label = svgEl("text", { x: edge.lx, y: edge.ly, "text-anchor": "middle" });
-    label.textContent = edge.label;
-    g.appendChild(label);
-
-    const fire = async () => {
-      if (!g.classList.contains("outgoing")) return;
-      const res = await apiPost("/api/command", { symbol: edge.input });
-      if (res.ok) render(res.data);
-    };
-    g.addEventListener("click", fire);
-    g.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        fire();
-      }
-    });
+    addEdgeLabel(g, edge.lx, edge.ly, edge.label);
     edgesLayer.appendChild(g);
   }
 
   for (const [name, info] of Object.entries(nodes)) {
     const g = svgEl("g", { class: `dfa-node phase-${info.phase}`, "data-state": name });
-    g.appendChild(svgEl("rect", {
-      class: "node-pulse",
-      x: info.x - NODE_W / 2 - 4, y: info.y - NODE_H / 2 - 4,
-      width: NODE_W + 8, height: NODE_H + 8, rx: 22,
-    }));
+    g.appendChild(svgEl("rect", { class: "node-pulse", x: info.x - 54, y: info.y - 19, width: 108, height: 38, rx: 19 }));
     if (info.accepting) {
-      g.appendChild(svgEl("rect", {
-        class: "node-ring",
-        x: info.x - NODE_W / 2 - 4, y: info.y - NODE_H / 2 - 4,
-        width: NODE_W + 8, height: NODE_H + 8, rx: 22,
-      }));
+      g.appendChild(svgEl("rect", { class: "node-ring", x: info.x - 54, y: info.y - 19, width: 108, height: 38, rx: 19 }));
     }
-    g.appendChild(svgEl("rect", {
-      class: "node-box",
-      x: info.x - NODE_W / 2, y: info.y - NODE_H / 2,
-      width: NODE_W, height: NODE_H, rx: 18,
-    }));
+    g.appendChild(svgEl("rect", { class: "node-box", x: info.x - 50, y: info.y - 15, width: 100, height: 30, rx: 15 }));
     const txt = svgEl("text", { x: info.x, y: info.y });
     txt.textContent = name;
     g.appendChild(txt);
     nodesLayer.appendChild(g);
+  }
+
+  const resetCodes = { G: "001", F: "010", S: "100" };
+  for (const f of ["S", "F", "G"]) {
+    const y = ROW_Y[f];
+    const grp = svgEl("g", { class: "btn-dfa-group", "data-btn-floor": f, tabindex: "0", role: "button", "aria-label": `Toggle Button DFA ${f}` });
+    grp.addEventListener("click", async () => {
+      const res = await apiPost("/api/press", { floor: f });
+      if (res.ok) render(res.data);
+    });
+    grp.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        const res = await apiPost("/api/press", { floor: f });
+        if (res.ok) render(res.data);
+      }
+    });
+
+    const lbl = svgEl("text", { x: 622, y, fill: "#94a3b8", "font-size": 10, "font-family": "ui-monospace, monospace", "dominant-baseline": "central" });
+    lbl.textContent = `Btn_${f}`;
+    grp.appendChild(lbl);
+
+    const e1 = svgEl("g", { class: "dfa-edge outgoing" });
+    e1.appendChild(svgEl("path", { d: `M 760 ${y - 7} Q 806 ${y - 24} 851 ${y - 7}`, "marker-end": "url(#arrow-out)" }));
+    addEdgeLabel(e1, 806, y - 21, "req");
+    grp.appendChild(e1);
+
+    const e2 = svgEl("g", { class: "dfa-edge outgoing" });
+    e2.appendChild(svgEl("path", { d: `M 851 ${y + 7} Q 806 ${y + 24} 760 ${y + 7}`, "marker-end": "url(#arrow-out)" }));
+    addEdgeLabel(e2, 806, y + 23, `req/${resetCodes[f]}`);
+    grp.appendChild(e2);
+
+    for (const [st, x] of [["idle", BTN_X.idle], ["requesting", BTN_X.requesting]]) {
+      const n = svgEl("g", { class: `dfa-node phase-${st}`, "data-btn-node": `${f}:${st}` });
+      n.appendChild(svgEl("rect", { class: "node-pulse", x: x - 45, y: y - 17, width: 90, height: 34, rx: 17 }));
+      if (st === "idle") n.appendChild(svgEl("rect", { class: "node-ring", x: x - 45, y: y - 17, width: 90, height: 34, rx: 17 }));
+      n.appendChild(svgEl("rect", { class: "node-box", x: x - 42, y: y - 14, width: 84, height: 28, rx: 14 }));
+      const txt = svgEl("text", { x, y });
+      txt.textContent = st;
+      n.appendChild(txt);
+      grp.appendChild(n);
+    }
+
+    nodesLayer.appendChild(grp);
   }
 
   diagramBuilt = true;
@@ -156,35 +152,29 @@ function updateDfaDiagram(snap) {
   if (!diagramBuilt) buildDfaDiagram();
   const last = snap.last_transition;
 
-  document.querySelectorAll("#dfa-nodes .dfa-node").forEach((node) => {
-    node.classList.toggle("active-node", node.dataset.state === snap.state);
+  document.querySelectorAll("#dfa-nodes .dfa-node[data-state]").forEach((node) => {
+    node.classList.toggle("active-node", node.dataset.state === snap.elev_state);
   });
 
+  for (const f of ["S", "F", "G"]) {
+    for (const st of ["idle", "requesting"]) {
+      const el = document.querySelector(`[data-btn-node="${f}:${st}"]`);
+      if (el) el.classList.toggle("active-node", snap.buttons[f] === st);
+    }
+  }
+
   document.querySelectorAll("#dfa-edges .dfa-edge").forEach((edge) => {
-    const isOutgoing = edge.dataset.from === snap.state;
-    const isActive = Boolean(
-      last &&
-      edge.dataset.from === last.from_state &&
-      edge.dataset.to === last.to_state &&
-      edge.dataset.input === last.input_symbol
-    );
+    const isOutgoing = edge.dataset.from === snap.elev_state;
+    const isActive = Boolean(last && edge.dataset.from === last.from_state && edge.dataset.to === last.to_state);
     edge.classList.toggle("outgoing", isOutgoing);
     edge.classList.toggle("active-edge", isActive);
-    if (isOutgoing) edge.setAttribute("tabindex", "0");
-    else edge.removeAttribute("tabindex");
-
     const path = edge.querySelector("path");
-    path.setAttribute(
-      "marker-end",
-      isActive ? "url(#arrow-active)" : isOutgoing ? "url(#arrow-out)" : "url(#arrow)"
-    );
+    path.setAttribute("marker-end", isActive ? "url(#arrow-active)" : isOutgoing ? "url(#arrow-out)" : "url(#arrow)");
   });
 
   const badge = document.getElementById("diagram-last-edge");
   if (badge) {
-    badge.textContent = last
-      ? `δ(${last.from_state}, ${last.input_symbol}) = ${last.to_state}`
-      : `q₀ = ${snap.state}`;
+    badge.textContent = last ? `δ(${last.from_state}, ${last.input_symbol}) = ${last.to_state}` : `q₀ = ${snap.elev_state}`;
     badge.className = phaseBadgeClass(snap.phase);
   }
 }
@@ -204,101 +194,85 @@ async function apiPost(path, payload = {}) {
 }
 
 function phaseBadgeClass(phase) {
-  if (phase === "DOOR_OPEN") return "badge badge-door";
-  if (phase === "MOVING_UP" || phase === "MOVING_DOWN") return "badge badge-moving";
-  if (phase === "HALT") return "badge badge-halt";
+  if (phase === "open") return "badge badge-open";
+  if (phase === "active") return "badge badge-active";
   return "badge badge-idle";
-}
-
-function dirGlyph(phase) {
-  if (phase === "MOVING_UP") return "▲";
-  if (phase === "MOVING_DOWN") return "▼";
-  if (phase === "HALT") return "■";
-  return "●";
 }
 
 function renderHall(snap) {
   myFloor = snap.panel_floor;
-  document.title = `Floor ${myFloor} Hall Panel — Elevator DFA`;
-  document.getElementById("hall-title").textContent = `Floor ${myFloor} Hall Panel`;
+  const floorNames = { G: "Ground (G)", F: "First (F)", S: "Second (S)" };
+  document.title = `${floorNames[myFloor]} Hall Panel — Elevator DFA`;
+  document.getElementById("hall-title").textContent = `${floorNames[myFloor]} Hall Panel`;
 
   const badge = document.getElementById("badge-phase");
-  badge.textContent = snap.state;
+  badge.textContent = snap.elev_state;
   badge.className = phaseBadgeClass(snap.phase);
 
-  document.getElementById("hall-cabin-floor").textContent = `F${snap.floor}`;
-  document.getElementById("hall-dir").textContent = dirGlyph(snap.phase);
+  document.getElementById("hall-cabin-floor").textContent = snap.floor;
+  document.getElementById("hall-btn-state").textContent = snap.buttons[myFloor];
 
-  const doorsOpenHere = snap.state === `F${myFloor}_DOOR_OPEN`;
-  document.getElementById("hall-door").textContent =
-    snap.phase === "HALT"
-      ? "HALTED"
-      : snap.phase === "DOOR_OPEN"
-      ? `OPEN (F${snap.floor}, ${snap.door_dwell_remaining + 1}s)`
-      : "CLOSED";
+  const doorsOpenHere = snap.elev_state === `${myFloor}_open`;
+  document.getElementById("hall-door").textContent = snap.phase === "open" ? `OPEN (${snap.floor})` : "CLOSED";
 
   const callBtn = document.getElementById("btn-hall-call");
-  const pendingSet = new Set(snap.pending_requests);
-  callBtn.classList.toggle("pending", pendingSet.has(myFloor));
-  callBtn.textContent = pendingSet.has(myFloor) ? `Elevator Requested for Floor ${myFloor}` : `Call Elevator to Floor ${myFloor}`;
+  const isReq = snap.buttons[myFloor] === "requesting";
+  callBtn.classList.toggle("pending", isReq);
+  callBtn.textContent = isReq ? `Cancel Request for ${myFloor}` : `Call Elevator to ${myFloor}`;
 
   const boardingBox = document.getElementById("boarding-box");
   boardingBox.classList.toggle("locked", !doorsOpenHere);
   boardingBox.querySelectorAll("button").forEach((b) => {
-    const isEmergency = b.dataset.cmd === "EMERG_STOP";
-    b.disabled = !doorsOpenHere && !isEmergency;
+    b.disabled = !doorsOpenHere;
   });
 
-  document.querySelectorAll("[data-call]").forEach((btn) => {
-    btn.classList.toggle("pending", pendingSet.has(Number(btn.dataset.call)));
+  document.querySelectorAll("[data-press]").forEach((btn) => {
+    btn.classList.toggle("pending", snap.buttons[btn.dataset.press] === "requesting");
   });
 
-  const msg = document.getElementById("hall-msg");
-  if (snap.phase === "HALT") {
-    msg.textContent = `Emergency halt active at Floor ${snap.floor}. Reset from central panel.`;
-  } else if (doorsOpenHere) {
-    msg.textContent = `Doors are open on Floor ${myFloor}. Select your destination floor inside.`;
-  } else {
-    msg.textContent = `Cabin is currently at Floor ${snap.floor} (${snap.phase}).`;
-  }
+  document.getElementById("hall-msg").textContent = doorsOpenHere
+    ? `Doors are open at ${floorNames[myFloor]}. Select your destination floor inside.`
+    : `Cabin is at ${snap.floor} (${snap.phase}). Button DFA state: ${snap.buttons[myFloor]}.`;
 }
 
 function renderCentral(snap) {
   const badge = document.getElementById("badge-phase");
-  badge.textContent = snap.state;
+  badge.textContent = snap.elev_state;
   badge.className = phaseBadgeClass(snap.phase);
 
   const cabin = document.getElementById("cabin");
   cabin.className = `cabin floor-${snap.floor}`;
-  if (snap.phase === "DOOR_OPEN") cabin.classList.add("door-open");
-  if (snap.phase === "HALT") cabin.classList.add("halted");
+  if (snap.phase === "open") cabin.classList.add("door-open");
 
-  document.getElementById("cabin-floor").textContent = `F${snap.floor}`;
-  document.getElementById("cabin-dir").textContent = dirGlyph(snap.phase);
+  document.getElementById("cabin-floor").textContent = snap.floor;
+  document.getElementById("cabin-phase").textContent = snap.phase;
 
+  for (const f of ["S", "F", "G"]) {
+    document.getElementById(`btn-state-${f}`).textContent = snap.buttons[f];
+  }
+
+  document.getElementById("kv-input").textContent = snap.last_input;
+  document.getElementById("kv-broadcast").textContent = snap.last_broadcast;
   document.getElementById("kv-accept").textContent = snap.accepting ? "YES" : "NO";
-  document.getElementById("kv-dir").textContent = snap.direction;
-  document.getElementById("kv-queue").textContent = `[${snap.pending_requests.join(", ")}]`;
   document.getElementById("kv-steps").textContent = String(snap.step_count);
 
   const acceptPill = document.getElementById("accept-pill");
-  acceptPill.textContent = snap.accepting ? "q ∈ F (Accepting)" : "q ∉ F (Active / Non-Accepting)";
+  acceptPill.textContent = snap.accepting ? "q ∈ F (Accepting)" : "q ∉ F (Active / Open)";
   acceptPill.className = snap.accepting ? "badge badge-accept" : "badge badge-nonaccept";
 
   const autoBtn = document.getElementById("btn-auto");
   autoBtn.textContent = snap.auto_run ? "Auto-Run: ON" : "Auto-Run: OFF";
   autoBtn.classList.toggle("active", snap.auto_run);
 
-  const pendingSet = new Set(snap.pending_requests);
-  document.querySelectorAll("[data-call]").forEach((btn) => {
-    btn.classList.toggle("pending", pendingSet.has(Number(btn.dataset.call)));
+  document.querySelectorAll("[data-press]").forEach((btn) => {
+    btn.classList.toggle("pending", snap.buttons[btn.dataset.press] === "requesting");
   });
 
   const last = snap.last_transition;
   const banner = document.getElementById("transition-banner");
   banner.innerHTML = last
-    ? `Step #${last.step_index}: &delta;(<code>${last.from_state}</code>, <code>${last.input_symbol}</code>) = <code>${last.to_state}</code>`
-    : `Ready at initial state <code>${snap.state}</code>.`;
+    ? `Tick #${last.step_index}: &delta;(<code>${last.from_state}</code>, <code>${last.input_symbol}</code>) = <code>${last.to_state}</code> &bull; Broadcast: <code>${last.broadcast}</code>`
+    : `Ready at initial state <code>${snap.elev_state}</code>.`;
 
   document.getElementById("current-delta-body").innerHTML = snap.current_delta
     .map((r) => {
@@ -309,7 +283,7 @@ function renderCentral(snap) {
 
   document.getElementById("trace-body").innerHTML = [...snap.history]
     .reverse()
-    .map((s) => `<tr><td>${s.step_index}</td><td>${s.from_state}</td><td>${s.input_symbol}</td><td>${s.to_state}</td></tr>`)
+    .map((s) => `<tr><td>${s.step_index}</td><td>${s.from_state}</td><td>${s.input_symbol}</td><td>${s.to_state}</td><td>${s.broadcast}</td></tr>`)
     .join("");
 
   updateDfaDiagram(snap);
@@ -330,7 +304,7 @@ async function init() {
 
   if (mode === "hall") {
     document.getElementById("btn-hall-call").addEventListener("click", async () => {
-      const res = await apiPost("/api/call", { floor: myFloor });
+      const res = await apiPost("/api/press", { floor: myFloor });
       if (res.ok) render(res.data);
     });
   } else {
@@ -348,21 +322,14 @@ async function init() {
     });
   }
 
-  document.querySelectorAll("[data-call]").forEach((btn) => {
+  document.querySelectorAll("[data-press]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const res = await apiPost("/api/call", { floor: Number(btn.dataset.call) });
+      const res = await apiPost("/api/press", { floor: btn.dataset.press });
       if (res.ok) render(res.data);
     });
   });
 
-  document.querySelectorAll("[data-cmd]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const res = await apiPost("/api/command", { symbol: btn.dataset.cmd });
-      if (res.ok) render(res.data);
-    });
-  });
-
-  setInterval(refresh, 400);
+  setInterval(refresh, 300);
 }
 
 init();

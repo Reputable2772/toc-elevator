@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Floor Hall Panel — Elevator DFA</title>
+  <title>Floor Hall Panel — 3-Floor Elevator DFA</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body data-mode="hall">
@@ -12,19 +12,19 @@
       <div class="card-header">
         <div>
           <h1 id="hall-title">Floor Hall Panel</h1>
-          <p class="subtitle">Connected to shared 18-state Elevator DFA</p>
+          <p class="subtitle">2-State Floor Button DFA &bull; Connected to 9-State Elevator DFA</p>
         </div>
-        <span id="badge-phase" class="badge badge-idle">F1_IDLE</span>
+        <span id="badge-phase" class="badge badge-idle">G_idle</span>
       </div>
 
       <div class="hall-indicator">
         <div class="indicator-box">
-          <span class="label">Cabin Position</span>
-          <strong id="hall-cabin-floor" class="big-num">F1</strong>
+          <span class="label">Cabin Floor</span>
+          <strong id="hall-cabin-floor" class="big-num">G</strong>
         </div>
         <div class="indicator-box">
-          <span class="label">Direction</span>
-          <strong id="hall-dir" class="big-num">&#x25CF;</strong>
+          <span class="label">Button DFA</span>
+          <strong id="hall-btn-state" class="big-text">idle</strong>
         </div>
         <div class="indicator-box">
           <span class="label">Door Status</span>
@@ -36,20 +36,14 @@
 
       <div id="boarding-box" class="boarding-box locked">
         <h3>Cabin Destination Panel (Unlocks When Doors Open Here)</h3>
-        <div class="floor-pad">
-          <button class="cabin-btn" data-call="1">1</button>
-          <button class="cabin-btn" data-call="2">2</button>
-          <button class="cabin-btn" data-call="3">3</button>
-          <button class="cabin-btn" data-call="4">4</button>
-        </div>
-        <div class="boarding-cmds">
-          <button class="cmd-btn" data-cmd="CLOSE_DOOR">CLOSE_DOOR</button>
-          <button class="cmd-btn" data-cmd="OBSTRUCT">OBSTRUCT</button>
-          <button class="cmd-btn btn-warn" data-cmd="EMERG_STOP">EMERG_STOP</button>
+        <div class="floor-pad floor-pad-3">
+          <button class="cabin-btn" data-press="G">G (Ground)</button>
+          <button class="cabin-btn" data-press="F">F (First)</button>
+          <button class="cabin-btn" data-press="S">S (Second)</button>
         </div>
       </div>
 
-      <p id="hall-msg" class="hall-msg">Press Call Elevator to request pickup on this floor.</p>
+      <p id="hall-msg" class="hall-msg">Press Call Elevator to toggle this floor's Button DFA to requesting.</p>
     </section>
   </main>
   <script src="/app.js"></script>

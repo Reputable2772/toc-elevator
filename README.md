@@ -1,37 +1,45 @@
-# Elevator Control System Using a Deterministic Finite Automaton (DFA)
+# 3-Floor Closed-Loop Multi-DFA Elevator Simulator
 
-A minimal 4-floor elevator simulator powered by a pure **5-tuple Deterministic Finite Automaton (DFA)**, paired with a SCAN/LOOK scheduler, a multi-port web interface for subdomain deployment, and Podman containerization.
+A minimal 3-floor (`G`, `F`, `S`) elevator simulation implemented **100% as a closed-loop composition of four Deterministic Finite Automata (DFAs)** connected by two stateless combinational dictionaries (`BIT` and `DECODER`), with zero external queues, timers, or `if/else` state logic.
 
-## Formal TOC Model
+## Formal Automata Architecture
 
-The controller is defined formally as $M = (Q, \Sigma, \delta, q_0, F)$ in [`elevator_control_fsm/fsm.py`](elevator_control_fsm/fsm.py):
+Defined in [`elevator_control_fsm/fsm.py`](elevator_control_fsm/fsm.py) using $O(1)$ nested transition maps:
 
-- **$Q$ (18 states)**:
-  - `F1_IDLE` .. `F4_IDLE` (doors closed, stationary)
-  - `F1_DOOR_OPEN` .. `F4_DOOR_OPEN` (doors open at floor)
-  - `F1_MOVING_UP` .. `F3_MOVING_UP` (ascending between floors)
-  - `F2_MOVING_DOWN` .. `F4_MOVING_DOWN` (descending between floors)
-  - `F1_HALT` .. `F4_HALT` (emergency stop lock)
-- **$\Sigma$ (8 input symbols)**: `STEP_UP`, `STEP_DOWN`, `ARRIVE`, `OPEN_DOOR`, `CLOSE_DOOR`, `OBSTRUCT`, `EMERG_STOP`, `RESET`
-- **$\delta : Q \times \Sigma \to Q$**: Total 144-entry transition table enforcing door interlocks, motion interlocks, floor boundaries, and emergency halts via deterministic rules.
-- **$q_0$**: `F1_IDLE`
-- **$F$ (accepting states)**: `{F1_IDLE, F2_IDLE, F3_IDLE, F4_IDLE}`
+1. **3 Floor Button DFAs (`Btn_G`, `Btn_F`, `Btn_S`)**:
+   - States: `{"idle", "requesting"}` (initial & accepting: `"idle"`).
+   - Alphabet: `{"req", "000", "001", "010", "100"}`.
+   - `"req"` toggles `idle <-> requesting`; receiving that floor's arrival code (`"001"`, `"010"`, or `"100"`) resets it to `"idle"`.
+2. **1 Main Elevator DFA (9 States)**:
+   - States: `G_idle`, `G_active`, `G_open`, `F_idle`, `F_active`, `F_open`, `S_idle`, `S_active`, `S_open`.
+   - Initial state: `G_idle`; Accepting states $F$: `{"G_idle", "F_idle", "S_idle"}`.
+   - Input alphabet: 3-bit mask `[S][F][G]` (`"000"`–`"111"`).
+3. **Stateless Bridges**:
+   - `BIT = {"idle": "0", "requesting": "1"}` $\to$ builds `elev_in = BIT[S] + BIT[F] + BIT[G]`.
+   - `DECODER = {"G_open": "001", "F_open": "010", "S_open": "100"}` $\to$ emits `broadcast` to reset the matching Button DFA.
 
-## Multi-Port Subdomain Architecture
+## Multi-Port Subdomain Setup
 
-A single Python server ([`elevator_control_fsm/server.py`](elevator_control_fsm/server.py)) shares one thread-safe DFA + SCAN scheduler ([`elevator_control_fsm/controller.py`](elevator_control_fsm/controller.py)) and a 1.0s background ticker across five ports:
+A single Python server ([`elevator_control_fsm/server.py`](elevator_control_fsm/server.py)) exposes four synchronized ports driven by a `1.2s` synchronous clock tick:
 
-| Port | Intended Subdomain | View | Behavior |
+| Port | Intended Subdomain | View | Role |
 |---|---|---|---|
-| `8761` | `floor1.<domain>` | Floor 1 Hall Panel | Call F1; unlocks cabin buttons `1–4`, `CLOSE_DOOR`, `OBSTRUCT` when in `F1_DOOR_OPEN` |
-| `8762` | `floor2.<domain>` | Floor 2 Hall Panel | Call F2; unlocks cabin buttons when in `F2_DOOR_OPEN` |
-| `8763` | `floor3.<domain>` | Floor 3 Hall Panel | Call F3; unlocks cabin buttons when in `F3_DOOR_OPEN` |
-| `8764` | `floor4.<domain>` | Floor 4 Hall Panel | Call F4; unlocks cabin buttons when in `F4_DOOR_OPEN` |
-| `8765` | `cabin.<domain>` | Central Shaft & DFA Inspector | Full 4-floor shaft, `Auto-Run / Pause`, `Step Tick`, direct $\Sigma$ inputs, live $\delta(q, \sigma)$ table & trace |
+| `8761` | `floor-g.<domain>` | Ground (`G`) Hall Panel | Toggle `Btn_G`; unlocks `G/F/S` cabin buttons when in `G_open` |
+| `8762` | `floor-f.<domain>` | First (`F`) Hall Panel | Toggle `Btn_F`; unlocks `G/F/S` cabin buttons when in `F_open` |
+| `8763` | `floor-s.<domain>` | Second (`S`) Hall Panel | Toggle `Btn_S`; unlocks `G/F/S` cabin buttons when in `S_open` |
+| `8765` | `cabin.<domain>` | Central Control Panel | 3-floor shaft, `BIT`/`DECODER` signals, `Auto-Run/Step/Reset`, & interactive 4-DFA SVG diagram |
+
+## Screenshots
+
+### Central Control Panel & Interactive 4-DFA Diagram (`:8765`)
+![Central Control Panel UI with Interactive 4-DFA Diagram](screenshots/central_control_panel.png)
+
+### Floor Hall & Boarding Panel (`:8761`–`:8763`)
+![First Floor (F) Hall Panel in F_open State](screenshots/hall_panel.png)
 
 ## Quick Start
 
-### Podman (Recommended for Deployment)
+### Podman Deployment
 
 ```bash
 podman compose up -d --build
@@ -41,16 +49,16 @@ Or without compose:
 
 ```bash
 podman build -t elevator-control-dfa -f Containerfile .
-podman run -d --name elevator-control-dfa -p 8761-8765:8761-8765 elevator-control-dfa
+podman run -d --name elevator-control-dfa -p 8761-8763:8761-8763 -p 8765:8765 elevator-control-dfa
 ```
 
 ### Local Development & Testing (Nix Flake)
 
 ```bash
-# Run automated test suite
+# Run automated pytest suite
 nix develop --command pytest -v
 
-# Start the 5-port server locally
+# Start the multi-port server locally
 nix develop --command python3 -m elevator_control_fsm.server --host 127.0.0.1 --base-port 8761
 ```
 
@@ -60,17 +68,19 @@ nix develop --command python3 -m elevator_control_fsm.server --host 127.0.0.1 --
 .
 ├── Containerfile
 ├── compose.yaml
+├── screenshots/
+│   ├── central_control_panel.png
+│   └── hall_panel.png
 ├── flake.nix
 ├── flake.lock
 ├── pyproject.toml
 ├── elevator_control_fsm/
 │   ├── __init__.py
-│   ├── fsm.py          # Pure 18-state DFA M = (Q, Sigma, delta, q0, F)
-│   ├── controller.py   # SCAN scheduler & dwell timer
-│   ├── server.py       # Multi-port HTTP server (8761-8765) & 1.0s ticker
+│   ├── fsm.py          # 3 Button DFAs, 9-state Main DFA, BIT & DECODER
+│   ├── server.py       # Multi-port HTTP server (8761-8763, 8765) & 1.2s clock loop
 │   └── web/
-│       ├── hall.html   # Floor hall & boarding UI (ports 8761-8764)
-│       ├── index.html  # Central shaft & DFA inspector (port 8765)
+│       ├── hall.html   # Floor hall & boarding UI (ports 8761-8763)
+│       ├── index.html  # Central control panel & interactive 4-DFA diagram (port 8765)
 │       ├── style.css
 │       └── app.js
 └── tests/

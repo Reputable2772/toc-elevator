@@ -1,4 +1,4 @@
-"""Multi-port HTTP server exposing 4 floor hall panels (8761-8764) and central DFA view (8765)."""
+"""Multi-port HTTP server exposing 3 floor hall panels (8761-8763) and central panel (8765)."""
 
 from __future__ import annotations
 
@@ -13,23 +13,23 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-from .controller import ElevatorController
-from .fsm import MAX_FLOOR, MIN_FLOOR
+from .fsm import ACCEPTING_STATES, FLOORS, ElevatorSystem
 
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
 class ElevatorAppState:
-    """Shared thread-safe controller state accessed across all 5 listening ports."""
+    """Shared thread-safe 4-DFA system accessed across all 4 listening ports."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.controller = ElevatorController()
+        self.system = ElevatorSystem()
+        self.auto_run: bool = True
 
 
-def make_handler(app_state: ElevatorAppState, panel_floor: Optional[int] = None):
-    """Create an HTTP handler bound to either a floor hall panel (1..4) or central panel (None)."""
+def make_handler(app_state: ElevatorAppState, panel_floor: Optional[str] = None):
+    """Create an HTTP handler for a floor hall panel ('G'/'F'/'S') or central panel (None)."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -54,7 +54,7 @@ def make_handler(app_state: ElevatorAppState, panel_floor: Optional[int] = None)
             path = urlparse(self.path).path
             if path == "/api/state":
                 with app_state.lock:
-                    self._send_json(app_state.controller.snapshot(panel_floor=panel_floor))
+                    self._send_json(app_state.system.snapshot(panel_floor=panel_floor, auto_run=app_state.auto_run))
                 return
 
             if path in ("/", ""):
@@ -83,67 +83,45 @@ def make_handler(app_state: ElevatorAppState, panel_floor: Optional[int] = None)
                 self._send_json({"error": "Invalid JSON"}, status=HTTPStatus.BAD_REQUEST)
                 return
 
-            if path == "/api/call":
+            if path == "/api/press":
                 floor = body.get("floor")
-                if not isinstance(floor, int):
-                    self._send_json({"error": "floor must be an integer"}, status=HTTPStatus.BAD_REQUEST)
+                if not isinstance(floor, str) or floor not in FLOORS:
+                    self._send_json({"error": f"floor must be one of {FLOORS}"}, status=HTTPStatus.BAD_REQUEST)
                     return
 
                 with app_state.lock:
                     if panel_floor is not None:
-                        boarding = app_state.controller.dfa.current_state == f"F{panel_floor}_DOOR_OPEN"
+                        boarding = app_state.system.elev_state == f"{panel_floor}_open"
                         if floor != panel_floor and not boarding:
                             self._send_json(
-                                {"error": f"Wait until doors open at Floor {panel_floor} to choose Floor {floor}."},
+                                {"error": f"Wait until doors open at Floor {panel_floor} to select Floor {floor}."},
                                 status=HTTPStatus.FORBIDDEN,
                             )
                             return
-                    try:
-                        app_state.controller.request_floor(floor)
-                    except ValueError as exc:
-                        self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
-                        return
-                    snap = app_state.controller.snapshot(panel_floor=panel_floor)
-                self._send_json(snap)
-                return
-
-            if path == "/api/command":
-                symbol = body.get("symbol")
-                if not isinstance(symbol, str):
-                    self._send_json({"error": "symbol must be a string"}, status=HTTPStatus.BAD_REQUEST)
-                    return
-                with app_state.lock:
-                    try:
-                        app_state.controller.dispatch_command(symbol)
-                    except ValueError as exc:
-                        self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
-                        return
-                    snap = app_state.controller.snapshot(panel_floor=panel_floor)
+                    app_state.system.press(floor)
+                    snap = app_state.system.snapshot(panel_floor=panel_floor, auto_run=app_state.auto_run)
                 self._send_json(snap)
                 return
 
             if path == "/api/tick":
                 with app_state.lock:
-                    app_state.controller.tick()
-                    snap = app_state.controller.snapshot(panel_floor=panel_floor)
+                    app_state.system.tick()
+                    snap = app_state.system.snapshot(panel_floor=panel_floor, auto_run=app_state.auto_run)
                 self._send_json(snap)
                 return
 
             if path == "/api/auto":
                 with app_state.lock:
                     enabled = body.get("auto_run")
-                    if isinstance(enabled, bool):
-                        app_state.controller.auto_run = enabled
-                    else:
-                        app_state.controller.auto_run = not app_state.controller.auto_run
-                    snap = app_state.controller.snapshot(panel_floor=panel_floor)
+                    app_state.auto_run = enabled if isinstance(enabled, bool) else (not app_state.auto_run)
+                    snap = app_state.system.snapshot(panel_floor=panel_floor, auto_run=app_state.auto_run)
                 self._send_json(snap)
                 return
 
             if path == "/api/reset":
                 with app_state.lock:
-                    app_state.controller.reset_system()
-                    snap = app_state.controller.snapshot(panel_floor=panel_floor)
+                    app_state.system.reset()
+                    snap = app_state.system.snapshot(panel_floor=panel_floor, auto_run=app_state.auto_run)
                 self._send_json(snap)
                 return
 
@@ -155,43 +133,43 @@ def make_handler(app_state: ElevatorAppState, panel_floor: Optional[int] = None)
 def start_background_ticker(
     app_state: ElevatorAppState,
     stop_event: threading.Event,
-    interval: float = 1.0,
+    interval: float = 1.2,
 ) -> threading.Thread:
-    """Periodically advance the shared controller when auto_run is enabled."""
+    """Advance the synchronous 4-DFA clock loop while active or requesting."""
 
     def _loop() -> None:
         while not stop_event.wait(interval):
             with app_state.lock:
-                if app_state.controller.auto_run:
-                    app_state.controller.tick()
+                active = (
+                    any(v == "requesting" for v in app_state.system.buttons.values())
+                    or app_state.system.elev_state not in ACCEPTING_STATES
+                )
+                if app_state.auto_run and active:
+                    app_state.system.tick()
 
     t = threading.Thread(target=_loop, daemon=True)
     t.start()
     return t
 
 
-def run_multiport_server(host: str = "0.0.0.0", base_port: int = 8761, tick_interval: float = 1.0) -> None:
-    """Start 4 floor hall servers (base_port..base_port+3) plus central server (base_port+4)."""
+def run_multiport_server(host: str = "0.0.0.0", base_port: int = 8761, tick_interval: float = 1.2) -> None:
+    """Start 3 floor hall servers (8761-8763) plus central control panel (8765)."""
     app_state = ElevatorAppState()
     stop_event = threading.Event()
     start_background_ticker(app_state, stop_event, interval=tick_interval)
 
     servers: List[ThreadingHTTPServer] = []
-    threads: List[threading.Thread] = []
-
-    port_roles: List[tuple[int, Optional[int], str]] = [
-        (base_port + (f - MIN_FLOOR), f, f"Floor {f} Hall Panel")
-        for f in range(MIN_FLOOR, MAX_FLOOR + 1)
+    port_roles: List[tuple[int, Optional[str], str]] = [
+        (base_port + 0, "G", "Ground Floor (G) Hall Panel"),
+        (base_port + 1, "F", "First Floor (F) Hall Panel"),
+        (base_port + 2, "S", "Second Floor (S) Hall Panel"),
+        (base_port + 4, None, "Central Control Panel & DFA Diagram"),
     ]
-    central_port = base_port + (MAX_FLOOR - MIN_FLOOR + 1)
-    port_roles.append((central_port, None, "Central Cabin & DFA Inspector"))
 
     for port, floor, label in port_roles:
         srv = ThreadingHTTPServer((host, port), make_handler(app_state, panel_floor=floor))
         servers.append(srv)
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
-        t.start()
-        threads.append(t)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
         print(f"Listening on http://{host}:{port} -> {label}")
 
     def _shutdown(signum, frame) -> None:  # noqa: ARG001
@@ -209,10 +187,10 @@ def run_multiport_server(host: str = "0.0.0.0", base_port: int = 8761, tick_inte
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Multi-port Elevator DFA Server")
+    parser = argparse.ArgumentParser(description="Multi-port 3-Floor 4-DFA Elevator Server")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--base-port", type=int, default=8761)
-    parser.add_argument("--tick-interval", type=float, default=1.0)
+    parser.add_argument("--tick-interval", type=float, default=1.2)
     args = parser.parse_args()
     run_multiport_server(host=args.host, base_port=args.base_port, tick_interval=args.tick_interval)
 

@@ -1,166 +1,156 @@
-"""Pure 18-state Deterministic Finite Automaton (DFA) for a 4-floor Elevator.
+"""3-Floor Closed-Loop Multi-DFA Elevator System.
 
-Formal 5-tuple:
-    M = (Q, Sigma, delta, q0, F)
-where:
-    Q     = 18 states encoding (floor in {1..4}, phase in {IDLE, DOOR_OPEN, MOVING_UP, MOVING_DOWN, HALT})
-    Sigma = {STEP_UP, STEP_DOWN, ARRIVE, OPEN_DOOR, CLOSE_DOOR, OBSTRUCT, EMERG_STOP, RESET}
-    delta : Q x Sigma -> Q  (total deterministic transition function; 18 x 8 = 144 rules)
-    q0    = F1_IDLE
-    F     = {F1_IDLE, F2_IDLE, F3_IDLE, F4_IDLE} (safe resting states)
+Composition of four Deterministic Finite Automata (DFAs):
+    1. Three 2-state Floor Button DFAs (Btn_G, Btn_F, Btn_S)
+    2. One 9-state Main Elevator DFA (G/F/S x idle/active/open)
+connected by two stateless combinational lookup maps: BIT and DECODER.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, List
 
 
-MIN_FLOOR = 1
-MAX_FLOOR = 4
+FLOORS = ("G", "F", "S")
+FLOOR_CODES: Dict[str, str] = {"G": "001", "F": "010", "S": "100"}
+ELEVATOR_INPUTS = ("000", "001", "010", "011", "100", "101", "110", "111")
+BROADCASTS = ("000", "001", "010", "100")
+
+# Stateless combinational bridges (zero memory)
+BIT: Dict[str, str] = {"idle": "0", "requesting": "1"}
+DECODER: Dict[str, str] = {"G_open": "001", "F_open": "010", "S_open": "100"}
+
+# Accepting states F of the Main Elevator DFA
+ACCEPTING_STATES = frozenset({"G_idle", "F_idle", "S_idle"})
 
 
-class InputSymbol(str, Enum):
-    """Input alphabet Sigma of the Elevator DFA."""
-
-    STEP_UP = "STEP_UP"
-    STEP_DOWN = "STEP_DOWN"
-    ARRIVE = "ARRIVE"
-    OPEN_DOOR = "OPEN_DOOR"
-    CLOSE_DOOR = "CLOSE_DOOR"
-    OBSTRUCT = "OBSTRUCT"
-    EMERG_STOP = "EMERG_STOP"
-    RESET = "RESET"
-
-
-@dataclass(frozen=True)
-class StateInfo:
-    """Metadata parsed from a formal DFA state name."""
-
-    name: str
-    floor: int
-    phase: str
+def _build_button_transitions() -> Dict[str, Dict[str, Dict[str, str]]]:
+    """Build 2-state toggle-latch transition tables for Btn_G, Btn_F, Btn_S."""
+    tables: Dict[str, Dict[str, Dict[str, str]]] = {}
+    for floor, reset_code in FLOOR_CODES.items():
+        idle_row: Dict[str, str] = {"req": "requesting"}
+        req_row: Dict[str, str] = {"req": "idle"}
+        for code in BROADCASTS:
+            idle_row[code] = "idle"
+            req_row[code] = "idle" if code == reset_code else "requesting"
+        tables[floor] = {"idle": idle_row, "requesting": req_row}
+    return tables
 
 
-@dataclass(frozen=True)
-class TransitionStep:
-    """Single recorded transition delta(from_state, input_symbol) = to_state."""
+BUTTON_TRANSITIONS: Dict[str, Dict[str, Dict[str, str]]] = _build_button_transitions()
 
-    step_index: int
-    from_state: str
-    input_symbol: str
-    to_state: str
-
-
-def _build_states() -> Dict[str, StateInfo]:
-    """Construct the 18-state set Q."""
-    states: Dict[str, StateInfo] = {}
-    for floor in range(MIN_FLOOR, MAX_FLOOR + 1):
-        states[f"F{floor}_IDLE"] = StateInfo(f"F{floor}_IDLE", floor, "IDLE")
-        states[f"F{floor}_DOOR_OPEN"] = StateInfo(f"F{floor}_DOOR_OPEN", floor, "DOOR_OPEN")
-        if floor < MAX_FLOOR:
-            states[f"F{floor}_MOVING_UP"] = StateInfo(f"F{floor}_MOVING_UP", floor, "MOVING_UP")
-        if floor > MIN_FLOOR:
-            states[f"F{floor}_MOVING_DOWN"] = StateInfo(f"F{floor}_MOVING_DOWN", floor, "MOVING_DOWN")
-        states[f"F{floor}_HALT"] = StateInfo(f"F{floor}_HALT", floor, "HALT")
-    return states
-
-
-def _build_delta(states: Dict[str, StateInfo]) -> Dict[Tuple[str, InputSymbol], str]:
-    """Construct the total deterministic transition function delta: Q x Sigma -> Q."""
-    delta: Dict[Tuple[str, InputSymbol], str] = {}
-
-    for state, info in states.items():
-        f, phase = info.floor, info.phase
-        # Default self-loop enforces interlocks unless explicitly allowed below.
-        for sym in InputSymbol:
-            delta[(state, sym)] = state
-
-        if phase == "IDLE":
-            if f < MAX_FLOOR:
-                delta[(state, InputSymbol.STEP_UP)] = f"F{f}_MOVING_UP"
-            if f > MIN_FLOOR:
-                delta[(state, InputSymbol.STEP_DOWN)] = f"F{f}_MOVING_DOWN"
-            delta[(state, InputSymbol.OPEN_DOOR)] = f"F{f}_DOOR_OPEN"
-            delta[(state, InputSymbol.EMERG_STOP)] = f"F{f}_HALT"
-
-        elif phase == "DOOR_OPEN":
-            delta[(state, InputSymbol.CLOSE_DOOR)] = f"F{f}_IDLE"
-            delta[(state, InputSymbol.EMERG_STOP)] = f"F{f}_HALT"
-
-        elif phase == "MOVING_UP":
-            delta[(state, InputSymbol.ARRIVE)] = f"F{f + 1}_IDLE"
-            delta[(state, InputSymbol.EMERG_STOP)] = f"F{f}_HALT"
-
-        elif phase == "MOVING_DOWN":
-            delta[(state, InputSymbol.ARRIVE)] = f"F{f - 1}_IDLE"
-            delta[(state, InputSymbol.EMERG_STOP)] = f"F{f}_HALT"
-
-        elif phase == "HALT":
-            delta[(state, InputSymbol.RESET)] = f"F{f}_IDLE"
-
-    return delta
+ELEVATOR_TRANSITIONS: Dict[str, Dict[str, str]] = {
+    "G_idle": {
+        "000": "G_idle", "001": "G_open", "010": "G_active", "011": "G_open",
+        "100": "G_active", "101": "G_open", "110": "G_active", "111": "G_open",
+    },
+    "G_active": {
+        "000": "G_idle", "001": "G_open", "010": "F_active", "011": "G_open",
+        "100": "F_active", "101": "G_open", "110": "F_active", "111": "G_open",
+    },
+    "G_open": {
+        "000": "G_idle", "001": "G_open", "010": "F_active", "011": "G_open",
+        "100": "F_active", "101": "G_open", "110": "F_active", "111": "G_open",
+    },
+    "F_idle": {
+        "000": "F_idle", "001": "F_active", "010": "F_open", "011": "F_open",
+        "100": "F_active", "101": "F_active", "110": "F_open", "111": "F_open",
+    },
+    "F_active": {
+        "000": "F_idle", "001": "G_active", "010": "F_open", "011": "F_open",
+        "100": "S_active", "101": "S_active", "110": "F_open", "111": "F_open",
+    },
+    "F_open": {
+        "000": "F_idle", "001": "G_active", "010": "F_open", "011": "F_open",
+        "100": "S_active", "101": "S_active", "110": "F_open", "111": "F_open",
+    },
+    "S_idle": {
+        "000": "S_idle", "001": "S_active", "010": "S_active", "011": "S_active",
+        "100": "S_open", "101": "S_open", "110": "S_open", "111": "S_open",
+    },
+    "S_active": {
+        "000": "S_idle", "001": "F_active", "010": "F_active", "011": "F_active",
+        "100": "S_open", "101": "S_open", "110": "S_open", "111": "S_open",
+    },
+    "S_open": {
+        "000": "S_idle", "001": "F_active", "010": "F_active", "011": "F_active",
+        "100": "S_open", "101": "S_open", "110": "S_open", "111": "S_open",
+    },
+}
 
 
-class ElevatorDFA:
-    """Deterministic Finite Automaton governing 4-floor elevator state transitions."""
+class ElevatorSystem:
+    """Closed-loop composition of 3 Button DFAs and 1 Main Elevator DFA."""
 
-    INITIAL_STATE = "F1_IDLE"
-    ACCEPTING_STATES = frozenset({f"F{f}_IDLE" for f in range(MIN_FLOOR, MAX_FLOOR + 1)})
+    def __init__(self) -> None:
+        self.elev_state: str = "G_idle"
+        self.buttons: Dict[str, str] = {f: "idle" for f in FLOORS}
+        self.last_input: str = "000"
+        self.last_broadcast: str = "000"
+        self.history: List[Dict[str, object]] = []
 
-    def __init__(self, initial_state: str = INITIAL_STATE) -> None:
-        self.states: Dict[str, StateInfo] = _build_states()
-        if initial_state not in self.states:
-            raise ValueError(f"Unknown initial state: {initial_state}")
-        self.delta: Dict[Tuple[str, InputSymbol], str] = _build_delta(self.states)
-        self.current_state: str = initial_state
-        self.history: List[TransitionStep] = []
+    def press(self, floor: str) -> str:
+        """Send 'req' to one Floor Button DFA (toggles idle <-> requesting)."""
+        if floor not in FLOORS:
+            raise ValueError(f"Unknown floor '{floor}'. Expected one of {FLOORS}.")
+        self.buttons[floor] = BUTTON_TRANSITIONS[floor][self.buttons[floor]]["req"]
+        return self.buttons[floor]
 
-    @property
-    def state_info(self) -> StateInfo:
-        return self.states[self.current_state]
+    def tick(self) -> Dict[str, object]:
+        """Execute one synchronous closed-loop clock cycle across all 4 DFAs."""
+        elev_in = BIT[self.buttons["S"]] + BIT[self.buttons["F"]] + BIT[self.buttons["G"]]
+        prev_elev = self.elev_state
+        next_elev = ELEVATOR_TRANSITIONS[prev_elev][elev_in]
+        broadcast = DECODER.get(next_elev, "000")
 
-    def is_accepting(self) -> bool:
-        """Return True iff the current state belongs to accepting set F."""
-        return self.current_state in self.ACCEPTING_STATES
+        for f in FLOORS:
+            self.buttons[f] = BUTTON_TRANSITIONS[f][self.buttons[f]][broadcast]
 
-    def step(self, symbol: InputSymbol | str) -> TransitionStep:
-        """Apply one transition delta(current_state, symbol) -> next_state."""
-        sym = InputSymbol(symbol) if not isinstance(symbol, InputSymbol) else symbol
-        next_state = self.delta[(self.current_state, sym)]
-        record = TransitionStep(
-            step_index=len(self.history) + 1,
-            from_state=self.current_state,
-            input_symbol=sym.value,
-            to_state=next_state,
-        )
-        self.current_state = next_state
-        self.history.append(record)
-        return record
+        self.elev_state = next_elev
+        self.last_input = elev_in
+        self.last_broadcast = broadcast
 
-    def accepts(self, symbols: Iterable[InputSymbol | str]) -> Tuple[bool, str]:
-        """Evaluate delta*(q0, w) on an input sequence w and return (accepted, final_state)."""
-        state = self.INITIAL_STATE
-        for raw in symbols:
-            sym = InputSymbol(raw) if not isinstance(raw, InputSymbol) else raw
-            state = self.delta[(state, sym)]
-        return (state in self.ACCEPTING_STATES, state)
+        step = {
+            "step_index": len(self.history) + 1,
+            "from_state": prev_elev,
+            "input_symbol": elev_in,
+            "to_state": next_elev,
+            "broadcast": broadcast,
+        }
+        self.history.append(step)
+        return step
 
-    def reset(self, initial_state: str = INITIAL_STATE) -> None:
-        """Reset DFA back to q0 and clear history."""
-        if initial_state not in self.states:
-            raise ValueError(f"Unknown initial state: {initial_state}")
-        self.current_state = initial_state
+    def reset(self) -> None:
+        """Reset all 4 DFAs back to initial states."""
+        self.elev_state = "G_idle"
+        self.buttons = {f: "idle" for f in FLOORS}
+        self.last_input = "000"
+        self.last_broadcast = "000"
         self.history.clear()
 
-    def transition_rows_for(self, state: str) -> List[Dict[str, str]]:
-        """Return all 8 transitions from a given state for UI display."""
+    def current_delta_rows(self) -> List[Dict[str, str]]:
+        """Return all 8 transitions from the current Elevator DFA state."""
         return [
-            {
-                "state": state,
-                "input": sym.value,
-                "next_state": self.delta[(state, sym)],
-            }
-            for sym in InputSymbol
+            {"state": self.elev_state, "input": code, "next_state": ELEVATOR_TRANSITIONS[self.elev_state][code]}
+            for code in ELEVATOR_INPUTS
         ]
+
+    def snapshot(self, panel_floor: str | None = None, auto_run: bool = True) -> Dict[str, object]:
+        """Serialize current state of all 4 DFAs for the HTTP API."""
+        floor, phase = self.elev_state.split("_", 1)
+        last_step = self.history[-1] if self.history else None
+        return {
+            "panel_floor": panel_floor,
+            "elev_state": self.elev_state,
+            "floor": floor,
+            "phase": phase,
+            "accepting": self.elev_state in ACCEPTING_STATES,
+            "buttons": dict(self.buttons),
+            "last_input": self.last_input,
+            "last_broadcast": self.last_broadcast,
+            "auto_run": auto_run,
+            "step_count": len(self.history),
+            "last_transition": last_step,
+            "current_delta": self.current_delta_rows(),
+            "history": self.history[-25:],
+        }
