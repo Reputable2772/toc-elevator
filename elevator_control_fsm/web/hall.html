@@ -12,7 +12,7 @@
       <div class="card-header">
         <div>
           <h1 id="hall-title">Floor Hall Panel</h1>
-          <p class="subtitle">2-State Floor Button DFA &bull; Connected to 9-State Elevator DFA</p>
+          <p class="subtitle">1-Bit Floor Request Switch (0 / 1) &bull; Connected to 9-State Elevator DFA</p>
         </div>
         <span id="badge-phase" class="badge badge-idle">G_idle</span>
       </div>
@@ -23,8 +23,8 @@
           <strong id="hall-cabin-floor" class="big-num">G</strong>
         </div>
         <div class="indicator-box">
-          <span class="label">Button DFA</span>
-          <strong id="hall-btn-state" class="big-text">idle</strong>
+          <span class="label">Floor Bit</span>
+          <strong id="hall-btn-state" class="big-text">0</strong>
         </div>
         <div class="indicator-box">
           <span class="label">Door Status</span>
@@ -43,7 +43,7 @@
         </div>
       </div>
 
-      <p id="hall-msg" class="hall-msg">Press Call Elevator to toggle this floor's Button DFA to requesting.</p>
+      <p id="hall-msg" class="hall-msg">Press Call Elevator to flip this floor's bit to 1.</p>
     </section>
   </main>
   <script src="/app.js"></script>

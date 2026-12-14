@@ -1,4 +1,4 @@
-"""Unit and multi-port integration tests for the 3-floor closed-loop 4-DFA system."""
+"""Unit and multi-port integration tests for the 3-floor Elevator DFA system."""
 
 import json
 import threading
@@ -10,47 +10,46 @@ import pytest
 
 from elevator_control_fsm.fsm import (
     ACCEPTING_STATES,
-    BUTTON_TRANSITIONS,
     ELEVATOR_INPUTS,
-    ELEVATOR_TRANSITIONS,
+    ELEVATOR_TABLE,
+    ELEVATOR_TO_INDEX,
+    FLOOR_INDEX,
     FLOORS,
     ElevatorSystem,
 )
 from elevator_control_fsm.server import ElevatorAppState, make_handler
 
 
-def test_transition_tables_complete():
-    assert len(ELEVATOR_TRANSITIONS) == 9
-    for state, row in ELEVATOR_TRANSITIONS.items():
+def test_elevator_table_complete():
+    assert len(ELEVATOR_TABLE) == 9
+    for row in ELEVATOR_TABLE.values():
         assert set(row.keys()) == set(ELEVATOR_INPUTS)
         for nxt in row.values():
-            assert nxt in ELEVATOR_TRANSITIONS
-
-    assert set(BUTTON_TRANSITIONS.keys()) == set(FLOORS)
-    for floor in FLOORS:
-        assert set(BUTTON_TRANSITIONS[floor].keys()) == {"idle", "requesting"}
-        for st in ("idle", "requesting"):
-            assert set(BUTTON_TRANSITIONS[floor][st].keys()) == {"req", "000", "001", "010", "100"}
+            assert nxt in ELEVATOR_TABLE
+    assert set(FLOOR_INDEX.keys()) == set(FLOORS)
+    assert set(ELEVATOR_TO_INDEX.values()) == {0, 1, 2}
 
 
 def test_upward_and_downward_trips():
     sys = ElevatorSystem()
     assert sys.elev_state == "G_idle"
+    assert sys.bits == ["0", "0", "0"]
 
     # Upward: G_idle -> G_active -> F_active -> S_active -> S_open -> S_idle
-    sys.press("S")
-    assert sys.buttons["S"] == "requesting"
+    assert sys.press("S") == "1"
+    assert sys.bits == ["0", "0", "1"]
 
     visited = [sys.tick()["to_state"] for _ in range(5)]
     assert visited == ["G_active", "F_active", "S_active", "S_open", "S_idle"]
-    assert sys.buttons["S"] == "idle"
+    assert sys.bits == ["0", "0", "0"]
     assert sys.elev_state in ACCEPTING_STATES
 
     # Downward: S_idle -> S_active -> F_active -> G_active -> G_open -> G_idle
-    sys.press("G")
-    visited_down = [sys.tick()["to_state"] for _ in range(5)]
-    assert visited_down == ["S_active", "F_active", "G_active", "G_open", "G_idle"]
-    assert sys.buttons["G"] == "idle"
+    assert sys.press("G") == "1"
+    steps_down = [sys.tick() for _ in range(5)]
+    assert steps_down[0]["input_symbol"] == "100"  # Ground is index 0
+    assert [s["to_state"] for s in steps_down] == ["S_active", "F_active", "G_active", "G_open", "G_idle"]
+    assert sys.bits == ["0", "0", "0"]
 
 
 def test_simultaneous_requests_upward_tiebreak():
@@ -62,16 +61,16 @@ def test_simultaneous_requests_upward_tiebreak():
     # Input "101" at F_active goes UP to S_active -> S_open (clears S), then returns DOWN to G_open
     seq = [sys.tick()["to_state"] for _ in range(7)]
     assert seq == ["S_active", "S_open", "F_active", "G_active", "G_open", "G_idle", "G_idle"]
-    assert sys.buttons == {"G": "idle", "F": "idle", "S": "idle"}
+    assert sys.bits == ["0", "0", "0"]
 
 
-def test_toggle_cancel_and_immediate_idle_halt():
+def test_bit_flip_cancel_and_immediate_idle_halt():
     sys = ElevatorSystem()
     sys.press("S")
     assert sys.tick()["to_state"] == "G_active"
 
-    # Pressing S again toggles Btn_S back to idle -> input "000" halts immediately at G_idle
-    assert sys.press("S") == "idle"
+    # Pressing S again flips bit back to "0" -> input "000" halts immediately at G_idle
+    assert sys.press("S") == "0"
     step = sys.tick()
     assert step["input_symbol"] == "000"
     assert step["to_state"] == "G_idle"
@@ -106,23 +105,23 @@ def test_multiport_hall_and_central_endpoints():
             _post_json(f"http://127.0.0.1:{p_f}/api/press", {"floor": "S"})
         assert exc.value.code == 403
 
-        # Floor F hall panel CAN toggle its own button
+        # Floor F hall panel CAN flip its own bit to "1"
         status, snap = _post_json(f"http://127.0.0.1:{p_f}/api/press", {"floor": "F"})
         assert status == 200
-        assert snap["buttons"]["F"] == "requesting"
+        assert snap["buttons"]["F"] == "1"
 
         # 3 ticks from G_idle with input "010": G_active -> F_active -> F_open
         for _ in range(3):
             _, snap = _post_json(f"http://127.0.0.1:{p_c}/api/tick", {})
         assert snap["elev_state"] == "F_open"
-        assert snap["buttons"]["F"] == "idle"
+        assert snap["buttons"]["F"] == "0"
 
         # Now doors are open at Floor F, so Floor F panel can select destination S
         status2, snap2 = _post_json(f"http://127.0.0.1:{p_f}/api/press", {"floor": "S"})
         assert status2 == 200
-        assert snap2["buttons"]["S"] == "requesting"
+        assert snap2["buttons"]["S"] == "1"
 
-        # Central port serves the interactive 4-DFA diagram SVG
+        # Central port serves the interactive DFA diagram SVG
         with urllib.request.urlopen(f"http://127.0.0.1:{p_c}/") as html_resp:
             html = html_resp.read().decode("utf-8")
         assert 'id="dfa-svg"' in html

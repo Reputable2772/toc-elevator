@@ -1,22 +1,19 @@
-# 3-Floor Closed-Loop Multi-DFA Elevator Simulator
+# 3-Floor Elevator DFA Simulator
 
-A minimal 3-floor (`G`, `F`, `S`) elevator simulation implemented **100% as a closed-loop composition of four Deterministic Finite Automata (DFAs)** connected by two stateless combinational dictionaries (`BIT` and `DECODER`), with zero external queues, timers, or `if/else` state logic.
+A minimal 3-floor (`G`, `F`, `S`) elevator simulation powered by a **9-state Deterministic Finite Automaton (DFA)** driven directly by 3 floor request bits (`"0"` / `"1"` per floor, indexed left-to-right `[G][F][S]`), with zero queues, timers, or extra button transition tables.
 
 ## Formal Automata Architecture
 
-Defined in [`elevator_control_fsm/fsm.py`](elevator_control_fsm/fsm.py) using $O(1)$ nested transition maps:
+Defined in [`elevator_control_fsm/fsm.py`](elevator_control_fsm/fsm.py) using a single $O(1)$ nested transition table:
 
-1. **3 Floor Button DFAs (`Btn_G`, `Btn_F`, `Btn_S`)**:
-   - States: `{"idle", "requesting"}` (initial & accepting: `"idle"`).
-   - Alphabet: `{"req", "000", "001", "010", "100"}`.
-   - `"req"` toggles `idle <-> requesting`; receiving that floor's arrival code (`"001"`, `"010"`, or `"100"`) resets it to `"idle"`.
-2. **1 Main Elevator DFA (9 States)**:
+1. **3 Floor Request Bits (`G` = `0`, `F` = `1`, `S` = `2`)**:
+   - Each floor holds one bit (`"0"` = off, `"1"` = requested).
+   - Clicking a floor button flips its bit (`"0" ↔ "1"`).
+   - Joining them left-to-right forms the 3-bit input `[G][F][S]` (`"000"`–`"111"`).
+2. **9-State Elevator DFA (`ELEVATOR_TABLE`)**:
    - States: `G_idle`, `G_active`, `G_open`, `F_idle`, `F_active`, `F_open`, `S_idle`, `S_active`, `S_open`.
    - Initial state: `G_idle`; Accepting states $F$: `{"G_idle", "F_idle", "S_idle"}`.
-   - Input alphabet: 3-bit mask `[S][F][G]` (`"000"`–`"111"`).
-3. **Stateless Bridges**:
-   - `BIT = {"idle": "0", "requesting": "1"}` $\to$ builds `elev_in = BIT[S] + BIT[F] + BIT[G]`.
-   - `DECODER = {"G_open": "001", "F_open": "010", "S_open": "100"}` $\to$ emits `broadcast` to reset the matching Button DFA.
+   - When the DFA enters `G_open`, `F_open`, or `S_open`, that floor's bit (`0`, `1`, or `2`) is reset to `"0"`.
 
 ## Multi-Port Subdomain Setup
 

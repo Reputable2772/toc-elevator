@@ -287,11 +287,11 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   pointer-events: none;
 }
 
-.phase-idle .node-box { fill: #172554; stroke: #60a5fa; }
-.phase-idle .node-ring { stroke: #93c5fd; }
+.phase-idle .node-box, .phase-0 .node-box { fill: #172554; stroke: #60a5fa; }
+.phase-idle .node-ring, .phase-0 .node-ring { stroke: #93c5fd; }
 .phase-active .node-box { fill: #451a03; stroke: #f59e0b; }
 .phase-open .node-box { fill: #052e16; stroke: #22c55e; }
-.phase-requesting .node-box { fill: #78350f; stroke: #f59e0b; }
+.phase-1 .node-box { fill: #78350f; stroke: #f59e0b; }
 
 .dfa-node.active-node .node-box {
   stroke: #38bdf8;

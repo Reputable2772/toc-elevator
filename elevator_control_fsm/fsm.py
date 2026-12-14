@@ -1,156 +1,113 @@
-"""3-Floor Closed-Loop Multi-DFA Elevator System.
+"""3-Floor Elevator DFA Simulator.
 
-Composition of four Deterministic Finite Automata (DFAs):
-    1. Three 2-state Floor Button DFAs (Btn_G, Btn_F, Btn_S)
-    2. One 9-state Main Elevator DFA (G/F/S x idle/active/open)
-connected by two stateless combinational lookup maps: BIT and DECODER.
+Floors are indexed left-to-right from Ground to Second:
+  0 -> Ground (G),  1 -> First (F),  2 -> Second (S)
+
+Each floor holds a single bit ("0" = off, "1" = requested).
+Combining the 3 bits gives the 3-bit input [G][F][S] for the 9-state Elevator DFA.
 """
 
-from __future__ import annotations
-
-from typing import Dict, List
-
-
 FLOORS = ("G", "F", "S")
-FLOOR_CODES: Dict[str, str] = {"G": "001", "F": "010", "S": "100"}
-ELEVATOR_INPUTS = ("000", "001", "010", "011", "100", "101", "110", "111")
-BROADCASTS = ("000", "001", "010", "100")
+FLOOR_INDEX = {"G": 0, "F": 1, "S": 2}
+ELEVATOR_TO_INDEX = {"G_open": 0, "F_open": 1, "S_open": 2}
+ELEVATOR_INPUTS = ("000", "100", "010", "110", "001", "101", "011", "111")
 
-# Stateless combinational bridges (zero memory)
-BIT: Dict[str, str] = {"idle": "0", "requesting": "1"}
-DECODER: Dict[str, str] = {"G_open": "001", "F_open": "010", "S_open": "100"}
-
-# Accepting states F of the Main Elevator DFA
+# Accepting states (F) of the Main Elevator DFA: safe resting positions
 ACCEPTING_STATES = frozenset({"G_idle", "F_idle", "S_idle"})
 
-
-def _build_button_transitions() -> Dict[str, Dict[str, Dict[str, str]]]:
-    """Build 2-state toggle-latch transition tables for Btn_G, Btn_F, Btn_S."""
-    tables: Dict[str, Dict[str, Dict[str, str]]] = {}
-    for floor, reset_code in FLOOR_CODES.items():
-        idle_row: Dict[str, str] = {"req": "requesting"}
-        req_row: Dict[str, str] = {"req": "idle"}
-        for code in BROADCASTS:
-            idle_row[code] = "idle"
-            req_row[code] = "idle" if code == reset_code else "requesting"
-        tables[floor] = {"idle": idle_row, "requesting": req_row}
-    return tables
-
-
-BUTTON_TRANSITIONS: Dict[str, Dict[str, Dict[str, str]]] = _build_button_transitions()
-
-ELEVATOR_TRANSITIONS: Dict[str, Dict[str, str]] = {
+# Transition table for the 9-state Elevator DFA:
+#   ELEVATOR_TABLE[current_state][3_bit_input_[G][F][S]] -> next_state
+ELEVATOR_TABLE = {
     "G_idle": {
-        "000": "G_idle", "001": "G_open", "010": "G_active", "011": "G_open",
-        "100": "G_active", "101": "G_open", "110": "G_active", "111": "G_open",
+        "000": "G_idle", "100": "G_open", "010": "G_active", "110": "G_open",
+        "001": "G_active", "101": "G_open", "011": "G_active", "111": "G_open",
     },
     "G_active": {
-        "000": "G_idle", "001": "G_open", "010": "F_active", "011": "G_open",
-        "100": "F_active", "101": "G_open", "110": "F_active", "111": "G_open",
+        "000": "G_idle", "100": "G_open", "010": "F_active", "110": "G_open",
+        "001": "F_active", "101": "G_open", "011": "F_active", "111": "G_open",
     },
     "G_open": {
-        "000": "G_idle", "001": "G_open", "010": "F_active", "011": "G_open",
-        "100": "F_active", "101": "G_open", "110": "F_active", "111": "G_open",
+        "000": "G_idle", "100": "G_open", "010": "F_active", "110": "G_open",
+        "001": "F_active", "101": "G_open", "011": "F_active", "111": "G_open",
     },
     "F_idle": {
-        "000": "F_idle", "001": "F_active", "010": "F_open", "011": "F_open",
-        "100": "F_active", "101": "F_active", "110": "F_open", "111": "F_open",
+        "000": "F_idle", "100": "F_active", "010": "F_open", "110": "F_open",
+        "001": "F_active", "101": "F_active", "011": "F_open", "111": "F_open",
     },
     "F_active": {
-        "000": "F_idle", "001": "G_active", "010": "F_open", "011": "F_open",
-        "100": "S_active", "101": "S_active", "110": "F_open", "111": "F_open",
+        "000": "F_idle", "100": "G_active", "010": "F_open", "110": "F_open",
+        "001": "S_active", "101": "S_active", "011": "F_open", "111": "F_open",
     },
     "F_open": {
-        "000": "F_idle", "001": "G_active", "010": "F_open", "011": "F_open",
-        "100": "S_active", "101": "S_active", "110": "F_open", "111": "F_open",
+        "000": "F_idle", "100": "G_active", "010": "F_open", "110": "F_open",
+        "001": "S_active", "101": "S_active", "011": "F_open", "111": "F_open",
     },
     "S_idle": {
-        "000": "S_idle", "001": "S_active", "010": "S_active", "011": "S_active",
-        "100": "S_open", "101": "S_open", "110": "S_open", "111": "S_open",
+        "000": "S_idle", "100": "S_active", "010": "S_active", "110": "S_active",
+        "001": "S_open", "101": "S_open", "011": "S_open", "111": "S_open",
     },
     "S_active": {
-        "000": "S_idle", "001": "F_active", "010": "F_active", "011": "F_active",
-        "100": "S_open", "101": "S_open", "110": "S_open", "111": "S_open",
+        "000": "S_idle", "100": "F_active", "010": "F_active", "110": "F_active",
+        "001": "S_open", "101": "S_open", "011": "S_open", "111": "S_open",
     },
     "S_open": {
-        "000": "S_idle", "001": "F_active", "010": "F_active", "011": "F_active",
-        "100": "S_open", "101": "S_open", "110": "S_open", "111": "S_open",
+        "000": "S_idle", "100": "F_active", "010": "F_active", "110": "F_active",
+        "001": "S_open", "101": "S_open", "011": "S_open", "111": "S_open",
     },
 }
 
 
 class ElevatorSystem:
-    """Closed-loop composition of 3 Button DFAs and 1 Main Elevator DFA."""
+    """9-state Elevator DFA driven by a 3-bit floor request register [G, F, S]."""
 
     def __init__(self) -> None:
-        self.elev_state: str = "G_idle"
-        self.buttons: Dict[str, str] = {f: "idle" for f in FLOORS}
-        self.last_input: str = "000"
-        self.last_broadcast: str = "000"
-        self.history: List[Dict[str, object]] = []
+        self.elev_state = "G_idle"       # Current Elevator DFA state
+        self.bits = ["0", "0", "0"]      # Floor request bits [G, F, S] ("0" or "1")
+        self.last_input = "000"          # Last [G][F][S] input sent to Elevator DFA
+        self.last_cleared = "none"       # Floor cleared on last tick ("G"/"F"/"S"/"none")
+        self.history = []                # Past ticks for the UI trace table
 
     def press(self, floor: str) -> str:
-        """Send 'req' to one Floor Button DFA (toggles idle <-> requesting)."""
-        if floor not in FLOORS:
+        """Flip the bit ('0' <-> '1') for the clicked floor."""
+        if floor not in FLOOR_INDEX:
             raise ValueError(f"Unknown floor '{floor}'. Expected one of {FLOORS}.")
-        self.buttons[floor] = BUTTON_TRANSITIONS[floor][self.buttons[floor]]["req"]
-        return self.buttons[floor]
+        idx = FLOOR_INDEX[floor]
+        self.bits[idx] = "1" if self.bits[idx] == "0" else "0"
+        return self.bits[idx]
 
-    def tick(self) -> Dict[str, object]:
-        """Execute one synchronous closed-loop clock cycle across all 4 DFAs."""
-        elev_in = BIT[self.buttons["S"]] + BIT[self.buttons["F"]] + BIT[self.buttons["G"]]
+    def tick(self) -> dict:
+        """Advance the Elevator DFA by 1 step and clear the opened floor's bit."""
+        # Step 1: Join the 3 floor bits into [G][F][S]
+        elev_in = "".join(self.bits)
+
+        # Step 2: Look up the next Elevator DFA state
         prev_elev = self.elev_state
-        next_elev = ELEVATOR_TRANSITIONS[prev_elev][elev_in]
-        broadcast = DECODER.get(next_elev, "000")
+        next_elev = ELEVATOR_TABLE[prev_elev][elev_in]
 
-        for f in FLOORS:
-            self.buttons[f] = BUTTON_TRANSITIONS[f][self.buttons[f]][broadcast]
+        # Step 3: If doors opened at a floor, flip that floor's bit back to "0"
+        opened_idx = ELEVATOR_TO_INDEX.get(next_elev)
+        if opened_idx is not None:
+            self.bits[opened_idx] = "0"
 
+        # Save new state and record step for the UI trace
         self.elev_state = next_elev
         self.last_input = elev_in
-        self.last_broadcast = broadcast
+        self.last_cleared = FLOORS[opened_idx] if opened_idx is not None else "none"
 
         step = {
             "step_index": len(self.history) + 1,
             "from_state": prev_elev,
             "input_symbol": elev_in,
             "to_state": next_elev,
-            "broadcast": broadcast,
+            "broadcast": self.last_cleared,
         }
         self.history.append(step)
         return step
 
     def reset(self) -> None:
-        """Reset all 4 DFAs back to initial states."""
+        """Reset Elevator DFA to G_idle and all floor bits to '0'."""
         self.elev_state = "G_idle"
-        self.buttons = {f: "idle" for f in FLOORS}
+        self.bits = ["0", "0", "0"]
         self.last_input = "000"
-        self.last_broadcast = "000"
+        self.last_cleared = "none"
         self.history.clear()
-
-    def current_delta_rows(self) -> List[Dict[str, str]]:
-        """Return all 8 transitions from the current Elevator DFA state."""
-        return [
-            {"state": self.elev_state, "input": code, "next_state": ELEVATOR_TRANSITIONS[self.elev_state][code]}
-            for code in ELEVATOR_INPUTS
-        ]
-
-    def snapshot(self, panel_floor: str | None = None, auto_run: bool = True) -> Dict[str, object]:
-        """Serialize current state of all 4 DFAs for the HTTP API."""
-        floor, phase = self.elev_state.split("_", 1)
-        last_step = self.history[-1] if self.history else None
-        return {
-            "panel_floor": panel_floor,
-            "elev_state": self.elev_state,
-            "floor": floor,
-            "phase": phase,
-            "accepting": self.elev_state in ACCEPTING_STATES,
-            "buttons": dict(self.buttons),
-            "last_input": self.last_input,
-            "last_broadcast": self.last_broadcast,
-            "auto_run": auto_run,
-            "step_count": len(self.history),
-            "last_transition": last_step,
-            "current_delta": self.current_delta_rows(),
-            "history": self.history[-25:],
-        }

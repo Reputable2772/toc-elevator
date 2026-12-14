@@ -9,8 +9,8 @@
 <body data-mode="central">
   <header class="topbar">
     <div>
-      <h1>3-Floor Closed-Loop Multi-DFA Elevator Simulator</h1>
-      <p class="subtitle">3 Floor Button DFAs (G, F, S) + 1 Main 9-State Elevator DFA &bull; Ports 8761–8763 (Floors) &bull; Port 8765 (Central)</p>
+      <h1>3-Floor Elevator DFA Simulator</h1>
+      <p class="subtitle">3 Floor Bits [G, F, S] + 9-State Elevator DFA &bull; Ports 8761–8763 (Floors) &bull; Port 8765 (Central)</p>
     </div>
     <div class="header-actions">
       <button id="btn-auto" class="btn btn-primary active">Auto-Run: ON</button>
@@ -22,7 +22,7 @@
   <main class="grid-central">
     <section class="card">
       <div class="card-header">
-        <h2>3-Floor Elevator Shaft &amp; Button DFAs</h2>
+        <h2>3-Floor Elevator Shaft &amp; Request Bits</h2>
         <span id="badge-phase" class="badge badge-idle">G_idle</span>
       </div>
 
@@ -45,17 +45,17 @@
         </div>
 
         <div class="controls-box">
-          <h3>Floor Button DFAs (Toggle req)</h3>
+          <h3>Floor Request Bits (Click to flip 0 / 1)</h3>
           <div class="btn-dfa-list">
-            <button class="cabin-btn btn-dfa-row" data-press="S"><span>Btn_S (Bit 2)</span><strong id="btn-state-S">idle</strong></button>
-            <button class="cabin-btn btn-dfa-row" data-press="F"><span>Btn_F (Bit 1)</span><strong id="btn-state-F">idle</strong></button>
-            <button class="cabin-btn btn-dfa-row" data-press="G"><span>Btn_G (Bit 0)</span><strong id="btn-state-G">idle</strong></button>
+            <button class="cabin-btn btn-dfa-row" data-press="S"><span>Bit 2 — S (Second)</span><strong id="btn-state-S">0</strong></button>
+            <button class="cabin-btn btn-dfa-row" data-press="F"><span>Bit 1 — F (First)</span><strong id="btn-state-F">0</strong></button>
+            <button class="cabin-btn btn-dfa-row" data-press="G"><span>Bit 0 — G (Ground)</span><strong id="btn-state-G">0</strong></button>
           </div>
 
-          <h3>Stateless Wiring Signals</h3>
+          <h3>Signals</h3>
           <div class="status-kv">
-            <div><span>BIT Mask [S][F][G]:</span> <strong id="kv-input">000</strong></div>
-            <div><span>DECODER Broadcast:</span> <strong id="kv-broadcast">000</strong></div>
+            <div><span>Input [G][F][S]:</span> <strong id="kv-input">000</strong></div>
+            <div><span>Opened Floor:</span> <strong id="kv-broadcast">none</strong></div>
             <div><span>In Accepting Set F:</span> <strong id="kv-accept">YES</strong></div>
             <div><span>Clock Ticks:</span> <strong id="kv-steps">0</strong></div>
           </div>
@@ -65,7 +65,7 @@
 
     <section class="card">
       <div class="card-header">
-        <h2>Main Elevator DFA &delta;(q, [S][F][G])</h2>
+        <h2>Main Elevator DFA &delta;(q, [G][F][S])</h2>
         <span id="accept-pill" class="badge badge-accept">q &isin; F (Accepting)</span>
       </div>
 
@@ -79,7 +79,7 @@
           <thead>
             <tr>
               <th>Current State (q)</th>
-              <th>3-Bit Input ([S][F][G])</th>
+              <th>3-Bit Input ([G][F][S])</th>
               <th>Next State &delta;(q, input)</th>
             </tr>
           </thead>
@@ -96,7 +96,7 @@
               <th>From</th>
               <th>Input</th>
               <th>To</th>
-              <th>Broadcast</th>
+              <th>Cleared Bit</th>
             </tr>
           </thead>
           <tbody id="trace-body"></tbody>
@@ -108,8 +108,8 @@
   <section class="card dfa-diagram-card">
     <div class="card-header">
       <div>
-        <h2>Interactive 4-DFA State Diagram (Main 9-State DFA + 3 Floor Button DFAs)</h2>
-        <p class="subtitle">Double rings mark accepting states. Click any Button DFA on the right to toggle <code>req</code>, or step ticks above.</p>
+        <h2>Interactive Elevator DFA Diagram (9 States + 3 Floor Bits)</h2>
+        <p class="subtitle">Double rings mark accepting states. Click any floor bit on the right to flip 0 / 1, or step ticks above.</p>
       </div>
       <span id="diagram-last-edge" class="badge badge-idle">q&#x2080; = G_idle</span>
     </div>
@@ -119,7 +119,7 @@
       <span><i class="dot dot-moving"></i> Active / Transit</span>
       <span><i class="dot dot-door"></i> Door Open</span>
       <span><i class="dot dot-active"></i> Active State / Last Transition</span>
-      <span><code>x</code> = don't-care bit (e.g. <code>xx1</code> = G requested)</span>
+      <span><code>x</code> = don't-care bit (e.g. <code>1xx</code> = G requested)</span>
     </div>
 
     <div class="svg-scroll">

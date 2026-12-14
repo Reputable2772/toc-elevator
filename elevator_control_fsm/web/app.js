@@ -1,3 +1,4 @@
+// --- 1. SVG Diagram Layout & Builder (Main 9-State DFA + 3 Button DFAs) ---
 const mode = document.body.dataset.mode;
 let myFloor = null;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -32,8 +33,8 @@ function buildMainSpecs() {
   const edges = [];
   for (const f of ["S", "F", "G"]) {
     const y = ROW_Y[f];
-    const toAct = f === "G" ? "x10,100" : f === "F" ? "10x,001" : "001–011";
-    const toOpen = f === "G" ? "xx1" : f === "F" ? "x1x" : "1xx";
+    const toAct = f === "G" ? "01x,001" : f === "F" ? "100,x01" : "1x0,010";
+    const toOpen = f === "G" ? "1xx" : f === "F" ? "x1x" : "xx1";
 
     edges.push({ from: `${f}_idle`, to: `${f}_active`, label: toAct, d: `M 170 ${y - 4} L 268 ${y - 4}`, lx: 219, ly: y - 12 });
     edges.push({ from: `${f}_active`, to: `${f}_idle`, label: "000", d: `M 268 ${y + 7} Q 219 ${y + 24} 170 ${y + 7}`, lx: 219, ly: y + 22 });
@@ -43,15 +44,15 @@ function buildMainSpecs() {
     edges.push({ from: `${f}_open`, to: `${f}_open`, label: toOpen, d: `M 506 ${y - 15} C 496 ${y - 38}, 544 ${y - 38}, 534 ${y - 15}`, lx: 520, ly: y - 35 });
   }
 
-  edges.push({ from: "G_active", to: "F_active", label: "x10,100", d: "M 308 257 L 308 185", lx: 279, ly: 221 });
-  edges.push({ from: "F_active", to: "G_active", label: "001", d: "M 332 185 L 332 257", lx: 350, ly: 221 });
-  edges.push({ from: "F_active", to: "S_active", label: "10x", d: "M 308 155 L 308 83", lx: 290, ly: 119 });
-  edges.push({ from: "S_active", to: "F_active", label: "001–011", d: "M 332 83 L 332 155", lx: 358, ly: 119 });
+  edges.push({ from: "G_active", to: "F_active", label: "01x,001", d: "M 308 257 L 308 185", lx: 279, ly: 221 });
+  edges.push({ from: "F_active", to: "G_active", label: "100", d: "M 332 185 L 332 257", lx: 350, ly: 221 });
+  edges.push({ from: "F_active", to: "S_active", label: "x01", d: "M 308 155 L 308 83", lx: 290, ly: 119 });
+  edges.push({ from: "S_active", to: "F_active", label: "1x0,010", d: "M 332 83 L 332 155", lx: 358, ly: 119 });
 
-  edges.push({ from: "G_open", to: "F_active", label: "x10,100", d: "M 494 257 Q 422 246 364 185", lx: 440, ly: 239 });
-  edges.push({ from: "F_open", to: "G_active", label: "001", d: "M 494 185 Q 422 196 364 257", lx: 440, ly: 201 });
-  edges.push({ from: "F_open", to: "S_active", label: "10x", d: "M 494 155 Q 422 144 364 83", lx: 440, ly: 137 });
-  edges.push({ from: "S_open", to: "F_active", label: "001–011", d: "M 494 83 Q 422 94 364 155", lx: 440, ly: 99 });
+  edges.push({ from: "G_open", to: "F_active", label: "01x,001", d: "M 494 257 Q 422 246 364 185", lx: 440, ly: 239 });
+  edges.push({ from: "F_open", to: "G_active", label: "100", d: "M 494 185 Q 422 196 364 257", lx: 440, ly: 201 });
+  edges.push({ from: "F_open", to: "S_active", label: "x01", d: "M 494 155 Q 422 144 364 83", lx: 440, ly: 137 });
+  edges.push({ from: "S_open", to: "F_active", label: "1x0,010", d: "M 494 83 Q 422 94 364 155", lx: 440, ly: 99 });
 
   return { nodes, edges };
 }
@@ -70,7 +71,7 @@ function buildDfaDiagram() {
   edgesLayer.appendChild(mainTitle);
 
   const btnTitle = svgEl("text", { x: 785, y: 15, fill: "#94a3b8", "font-size": 10, "text-anchor": "middle", "font-family": "ui-monospace, monospace" });
-  btnTitle.textContent = "Floor Button DFAs (Click to toggle req)";
+  btnTitle.textContent = "Floor Request Bits (Click to flip 0 / 1)";
   edgesLayer.appendChild(btnTitle);
 
   edgesLayer.appendChild(svgEl("path", {
@@ -101,7 +102,6 @@ function buildDfaDiagram() {
     nodesLayer.appendChild(g);
   }
 
-  const resetCodes = { G: "001", F: "010", S: "100" };
   for (const f of ["S", "F", "G"]) {
     const y = ROW_Y[f];
     const grp = svgEl("g", { class: "btn-dfa-group", "data-btn-floor": f, tabindex: "0", role: "button", "aria-label": `Toggle Button DFA ${f}` });
@@ -117,27 +117,27 @@ function buildDfaDiagram() {
       }
     });
 
-    const lbl = svgEl("text", { x: 622, y, fill: "#94a3b8", "font-size": 10, "font-family": "ui-monospace, monospace", "dominant-baseline": "central" });
-    lbl.textContent = `Btn_${f}`;
+    const lbl = svgEl("text", { x: 618, y, fill: "#94a3b8", "font-size": 10, "font-family": "ui-monospace, monospace", "dominant-baseline": "central" });
+    lbl.textContent = `${f} [${f === "G" ? 0 : f === "F" ? 1 : 2}]`;
     grp.appendChild(lbl);
 
     const e1 = svgEl("g", { class: "dfa-edge outgoing" });
     e1.appendChild(svgEl("path", { d: `M 760 ${y - 7} Q 806 ${y - 24} 851 ${y - 7}`, "marker-end": "url(#arrow-out)" }));
-    addEdgeLabel(e1, 806, y - 21, "req");
+    addEdgeLabel(e1, 806, y - 21, "flip");
     grp.appendChild(e1);
 
     const e2 = svgEl("g", { class: "dfa-edge outgoing" });
     e2.appendChild(svgEl("path", { d: `M 851 ${y + 7} Q 806 ${y + 24} 760 ${y + 7}`, "marker-end": "url(#arrow-out)" }));
-    addEdgeLabel(e2, 806, y + 23, `req/${resetCodes[f]}`);
+    addEdgeLabel(e2, 806, y + 23, "flip/open→0");
     grp.appendChild(e2);
 
-    for (const [st, x] of [["idle", BTN_X.idle], ["requesting", BTN_X.requesting]]) {
+    for (const [st, x] of [["0", BTN_X.idle], ["1", BTN_X.requesting]]) {
       const n = svgEl("g", { class: `dfa-node phase-${st}`, "data-btn-node": `${f}:${st}` });
       n.appendChild(svgEl("rect", { class: "node-pulse", x: x - 45, y: y - 17, width: 90, height: 34, rx: 17 }));
-      if (st === "idle") n.appendChild(svgEl("rect", { class: "node-ring", x: x - 45, y: y - 17, width: 90, height: 34, rx: 17 }));
+      if (st === "0") n.appendChild(svgEl("rect", { class: "node-ring", x: x - 45, y: y - 17, width: 90, height: 34, rx: 17 }));
       n.appendChild(svgEl("rect", { class: "node-box", x: x - 42, y: y - 14, width: 84, height: 28, rx: 14 }));
       const txt = svgEl("text", { x, y });
-      txt.textContent = st;
+      txt.textContent = st === "0" ? "0 (off)" : "1 (req)";
       n.appendChild(txt);
       grp.appendChild(n);
     }
@@ -148,6 +148,7 @@ function buildDfaDiagram() {
   diagramBuilt = true;
 }
 
+// --- 2. Live Diagram State & Edge Highlighting ---
 function updateDfaDiagram(snap) {
   if (!diagramBuilt) buildDfaDiagram();
   const last = snap.last_transition;
@@ -157,7 +158,7 @@ function updateDfaDiagram(snap) {
   });
 
   for (const f of ["S", "F", "G"]) {
-    for (const st of ["idle", "requesting"]) {
+    for (const st of ["0", "1"]) {
       const el = document.querySelector(`[data-btn-node="${f}:${st}"]`);
       if (el) el.classList.toggle("active-node", snap.buttons[f] === st);
     }
@@ -179,6 +180,7 @@ function updateDfaDiagram(snap) {
   }
 }
 
+// --- 3. API Helpers & Floor Hall Panel Renderer ---
 async function apiGet(path) {
   const res = await fetch(path);
   return res.json();
@@ -216,7 +218,7 @@ function renderHall(snap) {
   document.getElementById("hall-door").textContent = snap.phase === "open" ? `OPEN (${snap.floor})` : "CLOSED";
 
   const callBtn = document.getElementById("btn-hall-call");
-  const isReq = snap.buttons[myFloor] === "requesting";
+  const isReq = snap.buttons[myFloor] === "1";
   callBtn.classList.toggle("pending", isReq);
   callBtn.textContent = isReq ? `Cancel Request for ${myFloor}` : `Call Elevator to ${myFloor}`;
 
@@ -227,14 +229,15 @@ function renderHall(snap) {
   });
 
   document.querySelectorAll("[data-press]").forEach((btn) => {
-    btn.classList.toggle("pending", snap.buttons[btn.dataset.press] === "requesting");
+    btn.classList.toggle("pending", snap.buttons[btn.dataset.press] === "1");
   });
 
   document.getElementById("hall-msg").textContent = doorsOpenHere
     ? `Doors are open at ${floorNames[myFloor]}. Select your destination floor inside.`
-    : `Cabin is at ${snap.floor} (${snap.phase}). Button DFA state: ${snap.buttons[myFloor]}.`;
+    : `Cabin is at ${snap.floor} (${snap.phase}). Floor bit: ${snap.buttons[myFloor]}.`;
 }
 
+// --- 4. Central Control Panel Renderer ---
 function renderCentral(snap) {
   const badge = document.getElementById("badge-phase");
   badge.textContent = snap.elev_state;
@@ -265,13 +268,13 @@ function renderCentral(snap) {
   autoBtn.classList.toggle("active", snap.auto_run);
 
   document.querySelectorAll("[data-press]").forEach((btn) => {
-    btn.classList.toggle("pending", snap.buttons[btn.dataset.press] === "requesting");
+    btn.classList.toggle("pending", snap.buttons[btn.dataset.press] === "1");
   });
 
   const last = snap.last_transition;
   const banner = document.getElementById("transition-banner");
   banner.innerHTML = last
-    ? `Tick #${last.step_index}: &delta;(<code>${last.from_state}</code>, <code>${last.input_symbol}</code>) = <code>${last.to_state}</code> &bull; Broadcast: <code>${last.broadcast}</code>`
+    ? `Tick #${last.step_index}: &delta;(<code>${last.from_state}</code>, <code>${last.input_symbol}</code>) = <code>${last.to_state}</code> &bull; Cleared: <code>${last.broadcast}</code>`
     : `Ready at initial state <code>${snap.elev_state}</code>.`;
 
   document.getElementById("current-delta-body").innerHTML = snap.current_delta
@@ -289,6 +292,7 @@ function renderCentral(snap) {
   updateDfaDiagram(snap);
 }
 
+// --- 5. Startup & 300ms Real-Time Sync Polling ---
 function render(snap) {
   if (mode === "hall") renderHall(snap);
   else renderCentral(snap);

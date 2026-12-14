@@ -1,21 +1,21 @@
-"""3-Floor Closed-Loop Multi-DFA Elevator Control System."""
+"""3-Floor Elevator DFA Control System."""
 
 from .fsm import (
     ACCEPTING_STATES,
-    BIT,
-    BUTTON_TRANSITIONS,
-    DECODER,
-    ELEVATOR_TRANSITIONS,
+    ELEVATOR_INPUTS,
+    ELEVATOR_TABLE,
+    ELEVATOR_TO_INDEX,
+    FLOOR_INDEX,
     FLOORS,
     ElevatorSystem,
 )
 
 __all__ = [
     "ACCEPTING_STATES",
-    "BIT",
-    "BUTTON_TRANSITIONS",
-    "DECODER",
-    "ELEVATOR_TRANSITIONS",
+    "ELEVATOR_INPUTS",
+    "ELEVATOR_TABLE",
+    "ELEVATOR_TO_INDEX",
+    "FLOOR_INDEX",
     "FLOORS",
     "ElevatorSystem",
 ]
